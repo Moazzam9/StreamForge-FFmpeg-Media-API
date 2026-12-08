@@ -46,11 +46,25 @@ export function runStorageContract(
       await d.deleteObject(key);
     });
 
+    it("getStream returns the same bytes as getObject", async () => {
+      const d = await makeDriver();
+      const key = `contract/${label.toLowerCase().replace(/\s+/g, "-")}/getstream-${Date.now()}.bin`;
+      const payload = Buffer.alloc(128 * 1024, 42);
+      await d.putObject(key, payload);
+
+      const stream = await d.getStream(key);
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      expect(Buffer.concat(chunks).equals(payload)).toBe(true);
+      await d.deleteObject(key);
+    });
+
     it("headObject returns null and getObject throws for missing keys", async () => {
       const d = await makeDriver();
       const key = `contract/${label}/missing-${Date.now()}.bin`;
       expect(await d.headObject(key)).toBeNull();
       await expect(d.getObject(key)).rejects.toBeInstanceOf(StorageNotFoundError);
+      await expect(d.getStream(key)).rejects.toBeInstanceOf(StorageNotFoundError);
     });
 
     it("deleteObject on a missing key does not throw", async () => {

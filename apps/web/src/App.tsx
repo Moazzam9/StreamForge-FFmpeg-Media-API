@@ -9,9 +9,13 @@ type HealthState =
 
 const STATUS_BADGE: Record<Job["status"], string> = {
   queued: "badge badge-queued",
-  processing: "badge badge-processing",
+  probing: "badge badge-processing",
+  transcoding: "badge badge-processing",
+  packaging: "badge badge-processing",
   completed: "badge badge-completed",
   failed: "badge badge-failed",
+  cancelled: "badge badge-failed",
+  dead: "badge badge-failed",
 };
 
 function ForgeIcon() {

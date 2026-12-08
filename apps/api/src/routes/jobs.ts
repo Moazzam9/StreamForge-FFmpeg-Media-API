@@ -3,18 +3,29 @@ import { z } from "zod";
 import {
   CreateJobRequestSchema,
   JobSchema,
+  JobStatusSchema,
   type Job,
 } from "@streamforge/shared";
-import { createJob, getJob, listJobs } from "../db/jobs.js";
+import {
+  cancelJob,
+  createJob,
+  getJob,
+  listJobs,
+  resetJobForRetry,
+} from "../db/jobs.js";
 import { countActiveJobs, getMedia } from "../db/media.js";
 import { toJsonSchema } from "../lib/json-schema.js";
-import { QUEUE_TRANSCODE } from "../queue/queues.js";
+import { sendTranscodeJob } from "../queue/queues.js";
 import { HttpError } from "../plugins/errors.js";
+import { canCancel, canRetry } from "../jobs/statemachine.js";
 
 const JobIdParamsSchema = z.object({ id: z.string().uuid() });
 const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: JobStatusSchema.optional(),
 });
+
+const PROBLEM = { type: "object", additionalProperties: true } as const;
 
 export async function jobRoutes(app: FastifyInstance): Promise<void> {
   app.get(
@@ -28,13 +39,13 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
         querystring: toJsonSchema(ListQuerySchema),
         response: {
           200: { type: "array", items: toJsonSchema(JobSchema) },
-          401: { type: "object", additionalProperties: true },
+          401: PROBLEM,
         },
       },
     },
     async (request) => {
-      const { limit } = ListQuerySchema.parse(request.query);
-      return listJobs(app.db, request.user!.id, limit);
+      const { limit, status } = ListQuerySchema.parse(request.query);
+      return listJobs(app.db, request.user!.id, limit, status);
     },
   );
 
@@ -49,10 +60,10 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
         body: toJsonSchema(CreateJobRequestSchema),
         response: {
           201: toJsonSchema(JobSchema),
-          400: { type: "object", additionalProperties: true },
-          401: { type: "object", additionalProperties: true },
-          404: { type: "object", additionalProperties: true },
-          429: { type: "object", additionalProperties: true },
+          400: PROBLEM,
+          401: PROBLEM,
+          404: PROBLEM,
+          429: PROBLEM,
         },
       },
     },
@@ -87,7 +98,7 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const job: Job = await createJob(app.db, userId, media.id, media.storageKey);
-      await app.boss.send(QUEUE_TRANSCODE, {
+      await sendTranscodeJob(app.boss, app.env, {
         jobId: job.id,
         inputKey: job.inputKey,
       });
@@ -111,8 +122,8 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
         params: toJsonSchema(JobIdParamsSchema),
         response: {
           200: toJsonSchema(JobSchema),
-          401: { type: "object", additionalProperties: true },
-          404: { type: "object", additionalProperties: true },
+          401: PROBLEM,
+          404: PROBLEM,
         },
       },
     },
@@ -122,6 +133,91 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
       if (!job) {
         throw new HttpError(404, "Not Found", `job not found: ${id}`);
       }
+      return job;
+    },
+  );
+
+  app.post(
+    "/api/jobs/:id/cancel",
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ["jobs"],
+        summary: "Cancel one of your jobs (kills ffmpeg if running)",
+        security: [{ bearerAuth: [] }],
+        params: toJsonSchema(JobIdParamsSchema),
+        response: {
+          200: toJsonSchema(JobSchema),
+          401: PROBLEM,
+          404: PROBLEM,
+          409: PROBLEM,
+        },
+      },
+    },
+    async (request) => {
+      const { id } = JobIdParamsSchema.parse(request.params);
+      const userId = request.user!.id;
+      const existing = await getJob(app.db, userId, id);
+      if (!existing) {
+        throw new HttpError(404, "Not Found", `job not found: ${id}`);
+      }
+      if (!canCancel(existing.status)) {
+        throw new HttpError(
+          409,
+          "Conflict",
+          `job cannot be cancelled from status '${existing.status}'`,
+        );
+      }
+      const job = await cancelJob(app.db, userId, id);
+      if (!job) {
+        // Status changed between the read and the update.
+        throw new HttpError(409, "Conflict", "job is no longer cancellable");
+      }
+      request.log.info({ jobId: id }, "job cancelled");
+      return job;
+    },
+  );
+
+  app.post(
+    "/api/jobs/:id/retry",
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ["jobs"],
+        summary: "Re-queue a failed, dead, or cancelled job",
+        security: [{ bearerAuth: [] }],
+        params: toJsonSchema(JobIdParamsSchema),
+        response: {
+          200: toJsonSchema(JobSchema),
+          401: PROBLEM,
+          404: PROBLEM,
+          409: PROBLEM,
+        },
+      },
+    },
+    async (request) => {
+      const { id } = JobIdParamsSchema.parse(request.params);
+      const userId = request.user!.id;
+      const existing = await getJob(app.db, userId, id);
+      if (!existing) {
+        throw new HttpError(404, "Not Found", `job not found: ${id}`);
+      }
+      if (!canRetry(existing.status)) {
+        throw new HttpError(
+          409,
+          "Conflict",
+          `job cannot be retried from status '${existing.status}'`,
+        );
+      }
+      const job = await resetJobForRetry(app.db, userId, id);
+      if (!job) {
+        throw new HttpError(409, "Conflict", "job is no longer retryable");
+      }
+      await sendTranscodeJob(app.boss, app.env, {
+        jobId: job.id,
+        inputKey: job.inputKey,
+      });
+      request.log.info({ jobId: id }, "job re-enqueued for retry");
       return job;
     },
   );

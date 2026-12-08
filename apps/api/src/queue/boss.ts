@@ -1,6 +1,5 @@
 import PgBoss from "pg-boss";
 import type { Env } from "../config/env.js";
-import { QUEUE_TRANSCODE } from "./queues.js";
 
 export async function createBoss(env: Env): Promise<PgBoss> {
   // pg-boss requires a direct (non-pooled) connection for LISTEN/NOTIFY
@@ -15,6 +14,6 @@ export async function createBoss(env: Env): Promise<PgBoss> {
     console.error("[pg-boss]", err);
   });
   await boss.start();
-  await boss.createQueue(QUEUE_TRANSCODE);
+  await boss.createQueue(env.TRANSCODE_QUEUE);
   return boss;
 }

@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/*.config.js",
       "**/*.config.mjs",
       "design-system/**",
+      "**/storage-data/**",
     ],
   },
   js.configs.recommended,

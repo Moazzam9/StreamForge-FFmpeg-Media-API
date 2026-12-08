@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { StorageDriver } from "../storage/driver.js";
 import { resolveFfmpegPaths } from "../ffmpeg/paths.js";
-import { parseProbe, runFfprobe } from "../media/probe.js";
+import { parseProbe, runFfprobe, type ProbeResult } from "../media/probe.js";
 import { buildFfmpegArgs, buildPosterArgs } from "./command.js";
 import { selectRenditions, type Rendition } from "./ladder.js";
 import {
@@ -26,6 +26,8 @@ export interface TranscodeOptions {
   ffprobePath: string;
   /** Local path to the source media file. */
   inputPath: string;
+  /** Pre-probed source metadata — skips the internal ffprobe run. */
+  sourceProbe?: ProbeResult;
   /** Storage key prefix for outputs, e.g. "outputs/<jobId>". */
   outputPrefix: string;
   storage: StorageDriver;
@@ -101,9 +103,11 @@ export async function transcodeAndUpload(
   const segmentSeconds = opts.segmentSeconds ?? SEGMENT_SECONDS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  // 1. Probe the source for duration / geometry / audio presence.
-  const raw = await runFfprobe(opts.ffprobePath, opts.inputPath);
-  const probe = parseProbe(raw);
+  // 1. Probe the source for duration / geometry / audio presence
+  //    (skipped when the caller already probed during the 'probing' phase).
+  const probe =
+    opts.sourceProbe ??
+    parseProbe(await runFfprobe(opts.ffprobePath, opts.inputPath));
   if (!probe.videoCodec) {
     throw new Error("input has no video stream");
   }

@@ -3,9 +3,13 @@ import { z } from "zod";
 /** Lifecycle states of a transcode job. */
 export const JobStatusSchema = z.enum([
   "queued",
-  "processing",
+  "probing",
+  "transcoding",
+  "packaging",
   "completed",
   "failed",
+  "cancelled",
+  "dead",
 ]);
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 

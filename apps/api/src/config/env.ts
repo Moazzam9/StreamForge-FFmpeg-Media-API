@@ -53,6 +53,17 @@ const EnvSchema = z.object({
     .min(1)
     .default(50 * 1024 * 1024 * 1024), // 50 GiB
 
+  // ── Background jobs / worker ──
+  TRANSCODE_QUEUE: z.string().min(1).default("transcode"),
+  TRANSCODE_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+  JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(3),
+  JOB_RETRY_DELAY_SECONDS: z.coerce.number().int().min(1).default(15),
+  JOB_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(10_000)
+    .default(60 * 60 * 1000), // 1h ceiling per ffmpeg run
+
   // ── Uploads ──
   UPLOAD_MAX_BYTES: z.coerce
     .number()

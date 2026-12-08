@@ -31,11 +31,49 @@ export async function createJob(
   mediaId: string | null,
   inputKey: string,
 ): Promise<Job> {
+  // output_prefix is deterministic (outputs/<jobId>) so retries overwrite
+  // the same keys — keeps the handler idempotent.
   const { rows } = await pool.query<JobRow>(
-    `INSERT INTO jobs (user_id, media_id, input_key) VALUES ($1, $2, $3) RETURNING *`,
+    `WITH new_id AS (SELECT gen_random_uuid() AS id)
+     INSERT INTO jobs (id, user_id, media_id, input_key, output_prefix)
+     SELECT id, $1, $2, $3, 'outputs/' || id::text FROM new_id
+     RETURNING *`,
     [userId, mediaId, inputKey],
   );
   return rowToJob(rows[0]!);
+}
+
+/** Cancel a job in any non-terminal state. Returns null if not cancellable. */
+export async function cancelJob(
+  pool: pg.Pool,
+  userId: string,
+  id: string,
+): Promise<Job | null> {
+  const { rows } = await pool.query<JobRow>(
+    `UPDATE jobs SET status = 'cancelled'
+     WHERE id = $1 AND user_id = $2
+       AND status IN ('queued','probing','transcoding','packaging','failed')
+     RETURNING *`,
+    [id, userId],
+  );
+  return rows[0] ? rowToJob(rows[0]) : null;
+}
+
+/** Reset a failed/dead/cancelled job back to 'queued' for a manual retry. */
+export async function resetJobForRetry(
+  pool: pg.Pool,
+  userId: string,
+  id: string,
+): Promise<Job | null> {
+  const { rows } = await pool.query<JobRow>(
+    `UPDATE jobs
+       SET status = 'queued', progress = NULL, error = NULL
+     WHERE id = $1 AND user_id = $2
+       AND status IN ('failed', 'dead', 'cancelled')
+     RETURNING *`,
+    [id, userId],
+  );
+  return rows[0] ? rowToJob(rows[0]) : null;
 }
 
 /** Ownership-scoped fetch — returns null for missing OR foreign jobs. */
@@ -55,10 +93,13 @@ export async function listJobs(
   pool: pg.Pool,
   userId: string,
   limit = 50,
+  status?: JobStatus,
 ): Promise<Job[]> {
   const { rows } = await pool.query<JobRow>(
-    "SELECT * FROM jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
-    [userId, Math.min(Math.max(limit, 1), 200)],
+    status
+      ? "SELECT * FROM jobs WHERE user_id = $1 AND status = $3 ORDER BY created_at DESC LIMIT $2"
+      : "SELECT * FROM jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
+    status ? [userId, Math.min(Math.max(limit, 1), 200), status] : [userId, Math.min(Math.max(limit, 1), 200)],
   );
   return rows.map(rowToJob);
 }

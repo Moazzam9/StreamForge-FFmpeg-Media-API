@@ -148,7 +148,9 @@ export async function sumUserMediaBytes(pool: pg.Pool, userId: string): Promise<
 
 export async function countActiveJobs(pool: pg.Pool, userId: string): Promise<number> {
   const { rows } = await pool.query<{ count: string }>(
-    "SELECT count(*)::text AS count FROM jobs WHERE user_id = $1 AND status IN ('queued','processing')",
+    `SELECT count(*)::text AS count FROM jobs
+     WHERE user_id = $1
+       AND status IN ('queued','probing','transcoding','packaging','failed')`,
     [userId],
   );
   return Number(rows[0]!.count);

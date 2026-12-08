@@ -94,6 +94,18 @@ export class LocalDriver implements StorageDriver {
     );
   }
 
+  async getStream(key: string): Promise<NodeJS.ReadableStream> {
+    const path = this.pathFor(key);
+    try {
+      const s = await stat(path);
+      if (!s.isFile()) throw new StorageNotFoundError(key);
+    } catch (err) {
+      if (err instanceof StorageNotFoundError) throw err;
+      throw new StorageNotFoundError(key);
+    }
+    return createReadStream(path);
+  }
+
   createReadStreamFor(key: string): NodeJS.ReadableStream {
     return createReadStream(this.pathFor(key));
   }

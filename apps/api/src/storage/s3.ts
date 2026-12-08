@@ -90,6 +90,34 @@ export class S3Driver implements StorageDriver {
     }
   }
 
+  async getStream(key: string): Promise<NodeJS.ReadableStream> {
+    assertSafeKey(key);
+    let res;
+    try {
+      res = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+    } catch (err) {
+      if ((err as { name?: string }).name === "NoSuchKey") {
+        throw new StorageNotFoundError(key);
+      }
+      throw err;
+    }
+    const body = res.Body as unknown;
+    if (!body) throw new StorageNotFoundError(key);
+    // Node SDK returns a Readable; web streams and SDK mock bodies need wrapping.
+    if (body instanceof Readable) return body;
+    const maybeWeb = body as { transformToWebStream?: () => unknown };
+    if (typeof maybeWeb.transformToWebStream === "function") {
+      return Readable.fromWeb(maybeWeb.transformToWebStream() as never);
+    }
+    const maybeBytes = body as { transformToByteArray?: () => Promise<Uint8Array> };
+    if (typeof maybeBytes.transformToByteArray === "function") {
+      return Readable.from([Buffer.from(await maybeBytes.transformToByteArray())]);
+    }
+    return Readable.from(body as AsyncIterable<unknown>);
+  }
+
   async headObject(key: string): Promise<number | null> {
     assertSafeKey(key);
     try {
