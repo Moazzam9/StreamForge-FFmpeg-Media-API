@@ -1,0 +1,95 @@
+import { z } from "zod";
+
+const boolFromEnv = z
+  .enum(["true", "false", "1", "0"])
+  .transform((v) => v === "true" || v === "1")
+  .optional();
+
+const EnvSchema = z.object({
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  HOST: z.string().default("0.0.0.0"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace"])
+    .default("info"),
+  CORS_ORIGIN: z.string().default("http://localhost:5173"),
+
+  DATABASE_URL: z.string().url().startsWith("postgres"),
+  DATABASE_URL_DIRECT: z.string().url().startsWith("postgres"),
+
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_LOCAL_DIR: z.string().default("./storage-data"),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET: z.string().default("streamforge"),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_FORCE_PATH_STYLE: boolFromEnv,
+
+  FFMPEG_PATH: z.string().optional(),
+  FFPROBE_PATH: z.string().optional(),
+
+  RUN_WORKER_IN_API: boolFromEnv,
+});
+
+export type Env = z.infer<typeof EnvSchema> & {
+  corsOrigins: string[];
+  runWorkerInApi: boolean;
+  s3ForcePathStyle: boolean;
+};
+
+function formatIssues(error: z.ZodError): string {
+  return error.issues
+    .map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`)
+    .join("\n");
+}
+
+/** Load `.env` files (cwd first, then repo root) without overriding real env vars. */
+function loadDotEnvFiles(): void {
+  if (typeof process.loadEnvFile !== "function") return;
+  for (const candidate of [".env", "../.env", "../../.env"]) {
+    try {
+      process.loadEnvFile(candidate);
+      return; // first found wins
+    } catch {
+      // not present or unreadable — try next
+    }
+  }
+}
+
+/** Parse and validate process.env. Throws with a readable report on failure. */
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  loadDotEnvFiles();
+  const parsed = EnvSchema.safeParse(source);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid environment configuration:\n${formatIssues(parsed.error)}`,
+    );
+  }
+  const env = parsed.data;
+
+  const missing: string[] = [];
+  if (env.STORAGE_DRIVER === "s3") {
+    if (!env.S3_ENDPOINT) missing.push("S3_ENDPOINT");
+    if (!env.S3_ACCESS_KEY_ID) missing.push("S3_ACCESS_KEY_ID");
+    if (!env.S3_SECRET_ACCESS_KEY) missing.push("S3_SECRET_ACCESS_KEY");
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variables for STORAGE_DRIVER=s3:\n${missing
+        .map((m) => `  - ${m}`)
+        .join("\n")}`,
+    );
+  }
+
+  return {
+    ...env,
+    corsOrigins: env.CORS_ORIGIN.split(",")
+      .map((o) => o.trim())
+      .filter(Boolean),
+    runWorkerInApi: env.RUN_WORKER_IN_API ?? false,
+    s3ForcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+  };
+}

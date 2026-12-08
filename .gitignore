@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Env / secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Local runtime data
+storage-data/
+apps/api/storage-data/
+*.log
+
+# Vite
+apps/web/dist/
+apps/web/.vite/
+
+# Design system generated assets cache (keep MASTER.md)
+design-system/**/node_modules/

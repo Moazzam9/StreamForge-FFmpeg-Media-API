@@ -1,0 +1,87 @@
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
+import type { FastifyInstance } from "fastify";
+import type pg from "pg";
+import type PgBoss from "pg-boss";
+import { loadEnv, type Env } from "./config/env.js";
+import { createPool } from "./db/pool.js";
+import { runMigrations } from "./db/migrate.js";
+import { createBoss } from "./queue/boss.js";
+import { createStorageDriver } from "./storage/index.js";
+import type { StorageDriver } from "./storage/driver.js";
+import { createLogger } from "./plugins/logger.js";
+import { registerErrorHandlers } from "./plugins/errors.js";
+import { healthRoutes } from "./routes/health.js";
+import { jobRoutes } from "./routes/jobs.js";
+import { registerWorker } from "./worker/index.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    env: Env;
+    db: pg.Pool;
+    boss: PgBoss;
+    storage: StorageDriver;
+  }
+}
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const env = loadEnv();
+  const logger = createLogger(env);
+
+  const app = Fastify({
+    loggerInstance: logger,
+    genReqId: () => crypto.randomUUID(),
+    trustProxy: true,
+  });
+
+  app.decorate("env", env);
+  app.decorate("db", createPool(env));
+  app.decorate("storage", createStorageDriver(env));
+  app.decorate("boss", await createBoss(env));
+
+  registerErrorHandlers(app, logger);
+
+  await app.register(cors, { origin: env.corsOrigins });
+
+  await app.register(swagger, {
+    openapi: {
+      info: {
+        title: "StreamForge API",
+        description:
+          "Media processing service: upload → transcode → adaptive HLS.",
+        version: "0.1.0",
+      },
+      servers: [{ url: `http://localhost:${env.PORT}` }],
+    },
+  });
+  await app.register(swaggerUi, { routePrefix: "/docs" });
+
+  // Apply migrations before serving traffic.
+  const applied = await runMigrations(app.db);
+  if (applied.length > 0) {
+    app.log.info({ applied }, "migrations applied");
+  }
+
+  await app.register(healthRoutes);
+  await app.register(jobRoutes);
+
+  // In-process worker for production (RUN_WORKER_IN_API=true).
+  if (env.runWorkerInApi) {
+    await registerWorker({
+      pool: app.db,
+      boss: app.boss,
+      storage: app.storage,
+      env,
+      logger,
+    });
+  }
+
+  app.addHook("onClose", async () => {
+    await app.boss.stop({ graceful: true, timeout: 10_000 });
+    await app.db.end();
+  });
+
+  return app;
+}
