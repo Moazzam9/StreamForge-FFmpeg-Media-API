@@ -4,9 +4,7 @@ import { buildApp } from "../app.js";
 
 /**
  * Integration tests — run against the real DATABASE_URL from .env.
- * Requires RUN_WORKER_IN_API=false (set via vitest env) so queued jobs
- * stay active for quota assertions. Test users are deleted in afterAll
- * (cascades refresh_tokens, media, jobs).
+ * Test users are deleted in afterAll (cascades refresh_tokens, media, jobs).
  */
 
 let app: FastifyInstance;
@@ -262,33 +260,19 @@ describe("quota enforcement", () => {
     await registerUser(email, "quota-pass-1");
     const login = await loginUser(email, "quota-pass-1");
     const token = login.json<AuthBody>().accessToken;
+    const userId = login.json<AuthBody>().user.id;
     const auth = { authorization: `Bearer ${token}` };
 
+    // Seed `max` active job rows directly. A live dev worker may drain
+    // pg-boss-queued jobs at any time, so API-created jobs are not a
+    // reliable way to hold the quota — direct inserts are deterministic
+    // and still exercise the real countActiveJobs → 429 code path.
     const max = app.env.QUOTA_MAX_ACTIVE_JOBS_PER_USER;
-    const created: string[] = [];
-    for (let i = 0; i < max; i++) {
-      const key = `test/${suffix}/q${i}.bin`;
-      await app.storage.putObject(key, Buffer.from(`q${i}`));
-      const media = await app.inject({
-        method: "POST",
-        url: "/api/media",
-        headers: auth,
-        payload: {
-          storageKey: key,
-          filename: `q${i}.bin`,
-          sizeBytes: 2,
-        },
-      });
-      expect(media.statusCode).toBe(201);
-      const job = await app.inject({
-        method: "POST",
-        url: "/api/jobs",
-        headers: auth,
-        payload: { mediaId: media.json().id },
-      });
-      expect(job.statusCode).toBe(201);
-      created.push(media.json().id);
-    }
+    await app.db.query(
+      `INSERT INTO jobs (user_id, input_key, status)
+       SELECT $1, 'quota-seed/' || g, 'queued' FROM generate_series(1, $2) AS g`,
+      [userId, max],
+    );
 
     // One more media + job attempt must hit the quota.
     const key = `test/${suffix}/q-overflow.bin`;
@@ -299,6 +283,7 @@ describe("quota enforcement", () => {
       headers: auth,
       payload: { storageKey: key, filename: "over.bin", sizeBytes: 4 },
     });
+    expect(media.statusCode).toBe(201);
     const res = await app.inject({
       method: "POST",
       url: "/api/jobs",
@@ -308,8 +293,7 @@ describe("quota enforcement", () => {
     expect(res.statusCode).toBe(429);
     expect(res.headers["content-type"]).toContain("application/problem+json");
 
-    // cleanup user
+    // cleanup user (cascades jobs + media)
     await app.db.query("DELETE FROM users WHERE email = $1", [email]);
-    void created;
   });
 });
