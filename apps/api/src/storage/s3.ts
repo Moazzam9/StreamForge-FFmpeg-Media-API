@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -49,6 +50,25 @@ export class S3Driver implements StorageDriver {
         Bucket: this.bucket,
         Key: key,
         Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async putStream(
+    key: string,
+    body: NodeJS.ReadableStream,
+    contentType = "application/octet-stream",
+  ): Promise<void> {
+    assertSafeKey(key);
+    // AWS SDK accepts any Readable; single PUT is capped at 5 GiB by S3.
+    const payload =
+      body instanceof Readable ? body : Readable.from(body as AsyncIterable<unknown>);
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: payload,
         ContentType: contentType,
       }),
     );

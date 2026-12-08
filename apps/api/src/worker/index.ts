@@ -1,17 +1,13 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type pg from "pg";
 import type PgBoss from "pg-boss";
 import type { Env } from "../config/env.js";
 import type { Logger } from "../plugins/logger.js";
 import type { StorageDriver } from "../storage/driver.js";
-import { resolveFfmpegPaths } from "../ffmpeg/paths.js";
+import { probeAndValidate } from "../media/probe.js";
 import { QUEUE_TRANSCODE, type TranscodeJobData } from "../queue/queues.js";
-
-const execFileAsync = promisify(execFile);
 
 interface JobRow {
   id: string;
@@ -41,24 +37,6 @@ async function setJobStatus(
      WHERE id = $1`,
     [jobId, status, fields.progress ?? null, fields.error ?? null],
   );
-}
-
-/** Probe a media file with ffprobe (argument array — never a shell string). */
-async function probeMedia(ffprobePath: string, file: string): Promise<unknown> {
-  const { stdout } = await execFileAsync(
-    ffprobePath,
-    [
-      "-v",
-      "error",
-      "-print_format",
-      "json",
-      "-show_format",
-      "-show_streams",
-      file,
-    ],
-    { timeout: 30_000, maxBuffer: 10 * 1024 * 1024 },
-  );
-  return JSON.parse(stdout);
 }
 
 async function handleTranscodeJob(
@@ -98,16 +76,14 @@ async function handleTranscodeJob(
     await setJobStatus(pool, job.id, "processing", { progress: 40 });
 
     // Real ffprobe validation of the media container.
-    const { ffprobePath } = resolveFfmpegPaths(env);
-    const probe = (await probeMedia(ffprobePath, inputPath)) as {
-      format?: { format_name?: string; duration?: string };
-    };
+    const probe = await probeAndValidate(env, inputPath);
     log.info(
       {
         inputKey: job.input_key,
         bytes: size,
-        format: probe.format?.format_name,
-        duration: probe.format?.duration,
+        format: probe.formatName,
+        durationMs: probe.durationMs,
+        videoCodec: probe.videoCodec,
       },
       "media probed successfully",
     );

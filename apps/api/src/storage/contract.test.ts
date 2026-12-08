@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,11 +41,22 @@ function s3Key(input: { Key?: string }): string {
 beforeAll(() => {
   s3Mock.reset();
 
-  s3Mock.on(PutObjectCommand).callsFake((input) => {
-    const body = input.Body;
-    const buf = Buffer.isBuffer(body)
-      ? body
-      : Buffer.from(body as Uint8Array);
+  s3Mock.on(PutObjectCommand).callsFake(async (input) => {
+    const body = input.Body as unknown;
+    let buf: Buffer;
+    if (Buffer.isBuffer(body)) {
+      buf = body;
+    } else if (body instanceof Uint8Array) {
+      buf = Buffer.from(body);
+    } else if (typeof body === "string") {
+      buf = Buffer.from(body);
+    } else if (body instanceof Readable) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of body) chunks.push(chunk as Buffer);
+      buf = Buffer.concat(chunks);
+    } else {
+      buf = Buffer.alloc(0);
+    }
     objects.set(s3Key(input), {
       body: buf,
       ...(input.ContentType ? { contentType: input.ContentType } : {}),

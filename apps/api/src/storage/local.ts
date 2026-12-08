@@ -80,8 +80,12 @@ export class LocalDriver implements StorageDriver {
     }
   }
 
-  /** Helper for streaming uploads (used by later stages). */
-  async putStream(key: string, stream: NodeJS.ReadableStream): Promise<void> {
+  /** Helper for streaming uploads. */
+  async putStream(
+    key: string,
+    stream: NodeJS.ReadableStream,
+    _contentType?: string,
+  ): Promise<void> {
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
     await pipeline(

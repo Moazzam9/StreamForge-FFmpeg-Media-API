@@ -49,6 +49,26 @@ describe("loadEnv", () => {
     expect(env.s3ForcePathStyle).toBe(true);
   });
 
+  it("applies upload defaults", () => {
+    const env = loadEnv(BASE);
+    expect(env.UPLOAD_MAX_BYTES).toBe(2 * 1024 * 1024 * 1024);
+    expect(env.UPLOAD_MAX_DURATION_SECONDS).toBe(4 * 60 * 60);
+    expect(env.ALLOWED_VIDEO_CODECS).toContain("h264");
+    expect(env.ALLOWED_VIDEO_CODECS).toContain("vp9");
+  });
+
+  it("parses custom upload limits and codec list", () => {
+    const env = loadEnv({
+      ...BASE,
+      UPLOAD_MAX_BYTES: "1048576",
+      UPLOAD_MAX_DURATION_SECONDS: "60",
+      ALLOWED_VIDEO_CODECS: "H264, VP9 ,",
+    });
+    expect(env.UPLOAD_MAX_BYTES).toBe(1048576);
+    expect(env.UPLOAD_MAX_DURATION_SECONDS).toBe(60);
+    expect(env.ALLOWED_VIDEO_CODECS).toEqual(["h264", "vp9"]);
+  });
+
   it("parses RUN_WORKER_IN_API and splits CORS origins", () => {
     const env = loadEnv({
       ...BASE,

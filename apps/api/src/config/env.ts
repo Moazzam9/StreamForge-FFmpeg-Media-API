@@ -52,6 +52,27 @@ const EnvSchema = z.object({
     .int()
     .min(1)
     .default(50 * 1024 * 1024 * 1024), // 50 GiB
+
+  // ── Uploads ──
+  UPLOAD_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(2 * 1024 * 1024 * 1024), // 2 GiB (under S3 single-PUT 5 GiB cap)
+  UPLOAD_MAX_DURATION_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(4 * 60 * 60), // 4 hours
+  ALLOWED_VIDEO_CODECS: z
+    .string()
+    .default("h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,prores,dnxhd,theora")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((c) => c.trim().toLowerCase())
+        .filter(Boolean),
+    ),
 });
 
 export type Env = z.infer<typeof EnvSchema> & {

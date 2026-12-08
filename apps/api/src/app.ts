@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
@@ -24,6 +25,7 @@ import { healthRoutes } from "./routes/health.js";
 import { jobRoutes } from "./routes/jobs.js";
 import { mediaRoutes } from "./routes/media.js";
 import { authRoutes } from "./routes/auth.js";
+import { uploadRoutes } from "./routes/upload.js";
 import { registerWorker } from "./worker/index.js";
 
 declare module "fastify" {
@@ -58,6 +60,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAuth(app);
 
   await app.register(cookie);
+  await app.register(multipart, {
+    throwFileSizeLimit: true,
+    limits: {
+      fileSize: env.UPLOAD_MAX_BYTES,
+      files: 1,
+      fields: 8,
+    },
+  });
   await app.register(rateLimit, {
     max: env.RATE_LIMIT_MAX,
     timeWindow: env.RATE_LIMIT_WINDOW,
@@ -96,6 +106,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(healthRoutes);
   await app.register(authRoutes);
   await app.register(mediaRoutes);
+  await app.register(uploadRoutes);
   await app.register(jobRoutes);
 
   // In-process worker for production (RUN_WORKER_IN_API=true).

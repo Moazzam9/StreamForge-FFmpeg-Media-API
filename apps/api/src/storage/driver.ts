@@ -1,6 +1,12 @@
 export interface StorageDriver {
   /** Store an object. `key` must be a safe relative key (no traversal). */
   putObject(key: string, body: Buffer | Uint8Array, contentType?: string): Promise<void>;
+  /** Store an object from a stream without buffering it in memory. */
+  putStream(
+    key: string,
+    body: NodeJS.ReadableStream,
+    contentType?: string,
+  ): Promise<void>;
   /** Fetch an object as a Buffer. Throws StorageNotFoundError if missing. */
   getObject(key: string): Promise<Buffer>;
   /** Object size in bytes, or null if missing. */

@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   InvalidStorageKeyError,
@@ -26,6 +27,23 @@ export function runStorageContract(
       await d.deleteObject(key);
       expect(await d.headObject(key)).toBeNull();
       await expect(d.getObject(key)).rejects.toBeInstanceOf(StorageNotFoundError);
+    });
+
+    it("putStream → getObject roundtrip without buffering", async () => {
+      const d = await makeDriver();
+      const key = `contract/${label.toLowerCase().replace(/\s+/g, "-")}/stream-${Date.now()}.bin`;
+      const payload = Buffer.alloc(256 * 1024, 7); // 256 KiB streamed in chunks
+      async function* chunks(): AsyncGenerator<Uint8Array> {
+        for (let i = 0; i < payload.length; i += 8192) {
+          yield payload.subarray(i, i + 8192);
+        }
+      }
+      await d.putStream(key, Readable.from(chunks()));
+      expect(await d.headObject(key)).toBe(payload.length);
+      const stored = await d.getObject(key);
+      expect(stored.length).toBe(payload.length);
+      expect(stored.equals(payload)).toBe(true);
+      await d.deleteObject(key);
     });
 
     it("headObject returns null and getObject throws for missing keys", async () => {

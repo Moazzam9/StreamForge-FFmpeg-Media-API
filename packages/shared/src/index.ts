@@ -61,6 +61,15 @@ export const MediaSchema = z.object({
   durationMs: z.number().int().nullable(),
   width: z.number().int().nullable(),
   height: z.number().int().nullable(),
+  /** SHA-256 hex of the stored bytes; null for externally registered media. */
+  checksum: z.string().length(64).nullable(),
+  /** ffprobe codec_name of the primary video stream. */
+  videoCodec: z.string().nullable(),
+  /** ffprobe codec_name of each audio stream. */
+  audioCodecs: z.array(z.string()).nullable(),
+  bitrateBps: z.number().int().min(0).nullable(),
+  /** ffprobe format_name (container), e.g. "mov,mp4,m4a,3gp,3g2,mj2". */
+  formatName: z.string().nullable(),
   createdAt: z.string().datetime(),
 });
 export type Media = z.infer<typeof MediaSchema>;

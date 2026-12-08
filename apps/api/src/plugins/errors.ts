@@ -64,6 +64,23 @@ export function registerErrorHandlers(app: FastifyInstance, logger: Logger): voi
           error.message,
         );
       }
+      // Multipart (busboy) limit errors → 413/400 problem+json.
+      const code = (error as { code?: string }).code;
+      if (
+        code === "FST_REQ_FILE_TOO_LARGE" ||
+        code === "FST_FILES_LIMIT" ||
+        error.statusCode === 413
+      ) {
+        return sendProblem(
+          reply,
+          413,
+          "Payload Too Large",
+          "uploaded file exceeds the maximum allowed size",
+        );
+      }
+      if (code === "FST_PARTS_LIMIT" || code === "FST_FIELDS_LIMIT") {
+        return sendProblem(reply, 400, "Bad Request", error.message);
+      }
 
       const status = error.statusCode ?? 500;
       if (status >= 500) {
