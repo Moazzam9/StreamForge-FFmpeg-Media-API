@@ -25,9 +25,60 @@ export const JobSchema = z.object({
 });
 export type Job = z.infer<typeof JobSchema>;
 
+export const UserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  createdAt: z.string().datetime(),
+});
+export type User = z.infer<typeof UserSchema>;
+
+export const RegisterRequestSchema = z.object({
+  email: z.string().email().max(320),
+  password: z.string().min(8).max(128),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: z.string().email().max(320),
+  password: z.string().min(1).max(128),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+/** Returned by register/login/refresh. Refresh token travels in an httpOnly cookie. */
+export const AuthResponseSchema = z.object({
+  user: UserSchema,
+  accessToken: z.string(),
+  accessTokenExpiresIn: z.number().int(),
+});
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+export const MediaSchema = z.object({
+  id: z.string().uuid(),
+  storageKey: z.string(),
+  filename: z.string(),
+  contentType: z.string().nullable(),
+  sizeBytes: z.number().int().min(0),
+  durationMs: z.number().int().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  createdAt: z.string().datetime(),
+});
+export type Media = z.infer<typeof MediaSchema>;
+
+export const CreateMediaRequestSchema = z.object({
+  storageKey: z.string().min(1).max(1024),
+  filename: z.string().min(1).max(512),
+  contentType: z.string().max(255).optional(),
+  sizeBytes: z.number().int().min(0),
+  durationMs: z.number().int().min(0).optional(),
+  width: z.number().int().min(1).optional(),
+  height: z.number().int().min(1).optional(),
+});
+export type CreateMediaRequest = z.infer<typeof CreateMediaRequestSchema>;
+
 /** Payload accepted by POST /api/jobs. */
 export const CreateJobRequestSchema = z.object({
-  inputKey: z.string().min(1).max(1024),
+  mediaId: z.string().uuid(),
 });
 export type CreateJobRequest = z.infer<typeof CreateJobRequestSchema>;
 

@@ -33,12 +33,14 @@ describe("shared schemas", () => {
     ).toThrow();
   });
 
-  it("CreateJobRequestSchema requires non-empty inputKey", () => {
-    expect(CreateJobRequestSchema.safeParse({ inputKey: "" }).success).toBe(
+  it("CreateJobRequestSchema requires a media UUID", () => {
+    expect(CreateJobRequestSchema.safeParse({ mediaId: "" }).success).toBe(
       false,
     );
     expect(
-      CreateJobRequestSchema.safeParse({ inputKey: "a/b.mp4" }).success,
+      CreateJobRequestSchema.safeParse({
+        mediaId: "123e4567-e89b-42d3-a456-426614174000",
+      }).success,
     ).toBe(true);
   });
 

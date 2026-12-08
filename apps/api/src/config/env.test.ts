@@ -4,6 +4,7 @@ import { loadEnv } from "./env.js";
 const BASE = {
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
   DATABASE_URL_DIRECT: "postgres://u:p@localhost:5432/db",
+  JWT_SECRET: "x".repeat(48),
 };
 
 describe("loadEnv", () => {

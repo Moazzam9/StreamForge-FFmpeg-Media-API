@@ -1,8 +1,14 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import type { FastifyInstance } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+} from "fastify";
 import type pg from "pg";
 import type PgBoss from "pg-boss";
 import { loadEnv, type Env } from "./config/env.js";
@@ -13,8 +19,11 @@ import { createStorageDriver } from "./storage/index.js";
 import type { StorageDriver } from "./storage/driver.js";
 import { createLogger } from "./plugins/logger.js";
 import { registerErrorHandlers } from "./plugins/errors.js";
+import { registerAuth } from "./plugins/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { jobRoutes } from "./routes/jobs.js";
+import { mediaRoutes } from "./routes/media.js";
+import { authRoutes } from "./routes/auth.js";
 import { registerWorker } from "./worker/index.js";
 
 declare module "fastify" {
@@ -23,6 +32,10 @@ declare module "fastify" {
     db: pg.Pool;
     boss: PgBoss;
     storage: StorageDriver;
+    authenticate: (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => Promise<void>;
   }
 }
 
@@ -42,8 +55,19 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.decorate("boss", await createBoss(env));
 
   registerErrorHandlers(app, logger);
+  registerAuth(app);
 
-  await app.register(cors, { origin: env.corsOrigins });
+  await app.register(cookie);
+  await app.register(rateLimit, {
+    max: env.RATE_LIMIT_MAX,
+    timeWindow: env.RATE_LIMIT_WINDOW,
+    // 429s surface through the RFC 7807 error handler.
+  });
+
+  await app.register(cors, {
+    origin: env.corsOrigins,
+    credentials: true,
+  });
 
   await app.register(swagger, {
     openapi: {
@@ -51,9 +75,14 @@ export async function buildApp(): Promise<FastifyInstance> {
         title: "StreamForge API",
         description:
           "Media processing service: upload → transcode → adaptive HLS.",
-        version: "0.1.0",
+        version: "0.2.0",
       },
       servers: [{ url: `http://localhost:${env.PORT}` }],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+        },
+      },
     },
   });
   await app.register(swaggerUi, { routePrefix: "/docs" });
@@ -65,6 +94,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   }
 
   await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await app.register(mediaRoutes);
   await app.register(jobRoutes);
 
   // In-process worker for production (RUN_WORKER_IN_API=true).

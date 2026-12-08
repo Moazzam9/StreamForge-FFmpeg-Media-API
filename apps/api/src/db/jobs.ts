@@ -27,30 +27,38 @@ function rowToJob(row: JobRow): Job {
 
 export async function createJob(
   pool: pg.Pool,
+  userId: string,
+  mediaId: string | null,
   inputKey: string,
 ): Promise<Job> {
   const { rows } = await pool.query<JobRow>(
-    `INSERT INTO jobs (input_key) VALUES ($1) RETURNING *`,
-    [inputKey],
+    `INSERT INTO jobs (user_id, media_id, input_key) VALUES ($1, $2, $3) RETURNING *`,
+    [userId, mediaId, inputKey],
   );
   return rowToJob(rows[0]!);
 }
 
-export async function getJob(pool: pg.Pool, id: string): Promise<Job | null> {
+/** Ownership-scoped fetch — returns null for missing OR foreign jobs. */
+export async function getJob(
+  pool: pg.Pool,
+  userId: string,
+  id: string,
+): Promise<Job | null> {
   const { rows } = await pool.query<JobRow>(
-    "SELECT * FROM jobs WHERE id = $1",
-    [id],
+    "SELECT * FROM jobs WHERE id = $1 AND user_id = $2",
+    [id, userId],
   );
   return rows[0] ? rowToJob(rows[0]) : null;
 }
 
 export async function listJobs(
   pool: pg.Pool,
+  userId: string,
   limit = 50,
 ): Promise<Job[]> {
   const { rows } = await pool.query<JobRow>(
-    "SELECT * FROM jobs ORDER BY created_at DESC LIMIT $1",
-    [Math.min(Math.max(limit, 1), 200)],
+    "SELECT * FROM jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
+    [userId, Math.min(Math.max(limit, 1), 200)],
   );
   return rows.map(rowToJob);
 }

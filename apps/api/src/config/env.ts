@@ -32,12 +32,33 @@ const EnvSchema = z.object({
   FFPROBE_PATH: z.string().optional(),
 
   RUN_WORKER_IN_API: boolFromEnv,
+
+  // ── Auth ──
+  JWT_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
+  JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).default(30),
+  COOKIE_SECURE: boolFromEnv,
+
+  // ── Rate limiting ──
+  RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
+  RATE_LIMIT_WINDOW: z.string().default("1 minute"),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+
+  // ── Per-user quotas ──
+  QUOTA_MAX_MEDIA_PER_USER: z.coerce.number().int().min(1).default(100),
+  QUOTA_MAX_ACTIVE_JOBS_PER_USER: z.coerce.number().int().min(1).default(5),
+  QUOTA_MAX_MEDIA_BYTES_PER_USER: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(50 * 1024 * 1024 * 1024), // 50 GiB
 });
 
 export type Env = z.infer<typeof EnvSchema> & {
   corsOrigins: string[];
   runWorkerInApi: boolean;
   s3ForcePathStyle: boolean;
+  cookieSecure: boolean;
 };
 
 function formatIssues(error: z.ZodError): string {
@@ -91,5 +112,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       .filter(Boolean),
     runWorkerInApi: env.RUN_WORKER_IN_API ?? false,
     s3ForcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+    cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === "production",
   };
 }
