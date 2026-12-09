@@ -14,6 +14,7 @@ import {
   register,
   type AuthResult,
 } from "../auth/service.js";
+import { ACCESS_COOKIE } from "../auth/tokens.js";
 import { findUserById, rowToUser } from "../db/users.js";
 import { toJsonSchema } from "../lib/json-schema.js";
 import { HttpError } from "../plugins/errors.js";
@@ -35,6 +36,25 @@ function setRefreshCookie(
   });
 }
 
+function setAccessCookie(
+  app: FastifyInstance,
+  reply: FastifyReply,
+  token: string,
+  expiresInSeconds: number,
+): void {
+  reply.setCookie(ACCESS_COOKIE, token, {
+    path: "/",
+    httpOnly: true,
+    secure: app.env.cookieSecure,
+    sameSite: "lax",
+    maxAge: expiresInSeconds,
+  });
+}
+
+function clearAccessCookie(app: FastifyInstance, reply: FastifyReply): void {
+  reply.clearCookie(ACCESS_COOKIE, { path: "/" });
+}
+
 function clearRefreshCookie(app: FastifyInstance, reply: FastifyReply): void {
   reply.clearCookie(REFRESH_COOKIE, { path: "/api/auth" });
 }
@@ -46,6 +66,7 @@ function sendAuth(
   status: number,
 ) {
   setRefreshCookie(app, reply, result.tokens.refreshToken, result.tokens.refreshTokenExpiresAt);
+  setAccessCookie(app, reply, result.tokens.accessToken, result.tokens.accessTokenExpiresIn);
   return reply.status(status).send({
     user: result.user,
     accessToken: result.tokens.accessToken,
@@ -160,6 +181,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       await logout(app.db, request.cookies[REFRESH_COOKIE]);
       clearRefreshCookie(app, reply);
+      clearAccessCookie(app, reply);
       return reply.status(204).send();
     },
   );

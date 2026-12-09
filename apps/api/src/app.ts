@@ -27,6 +27,8 @@ import { mediaRoutes } from "./routes/media.js";
 import { authRoutes } from "./routes/auth.js";
 import { uploadRoutes } from "./routes/upload.js";
 import { registerWorker } from "./worker/index.js";
+import { JobEventBus } from "./events/bus.js";
+import { eventRoutes } from "./routes/events.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -34,6 +36,7 @@ declare module "fastify" {
     db: pg.Pool;
     boss: PgBoss;
     storage: StorageDriver;
+    eventBus: JobEventBus;
     authenticate: (
       request: FastifyRequest,
       reply: FastifyReply,
@@ -55,11 +58,15 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.decorate("db", createPool(env));
   app.decorate("storage", createStorageDriver(env));
   app.decorate("boss", await createBoss(env));
+  const eventBus = new JobEventBus(env);
+  app.decorate("eventBus", eventBus);
+  eventBus.start();
 
   registerErrorHandlers(app, logger);
-  registerAuth(app);
-
+  // Cookie parsing must be registered before the auth hook reads
+  // request.cookies (sf_access fallback for EventSource).
   await app.register(cookie);
+  registerAuth(app);
   await app.register(multipart, {
     throwFileSizeLimit: true,
     limits: {
@@ -108,6 +115,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(mediaRoutes);
   await app.register(uploadRoutes);
   await app.register(jobRoutes);
+  await app.register(eventRoutes);
 
   // In-process worker for production (RUN_WORKER_IN_API=true).
   if (env.runWorkerInApi) {
@@ -121,6 +129,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   }
 
   app.addHook("onClose", async () => {
+    await eventBus.stop();
     await app.boss.stop({ graceful: true, timeout: 10_000 });
     await app.db.end();
   });

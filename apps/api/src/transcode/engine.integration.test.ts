@@ -145,9 +145,10 @@ describe("transcode engine", () => {
   }, 300_000);
 
   it("kills ffmpeg on cancel — no orphan process, temp dir removed", async () => {
-    const before = new Set(
-      (await readdir(tmpdir())).filter((d) => d.startsWith("sf-transcode-")),
-    );
+    // Private work root: other suites transcode in parallel and share
+    // os.tmpdir(), so scanning it would flag THEIR in-flight dirs.
+    const workRoot = await mkdtemp(join(tmpdir(), "sf-tc-work-"));
+    const before = new Set(await readdir(workRoot));
 
     const ac = new AbortController();
     const children: ChildProcess[] = [];
@@ -162,6 +163,7 @@ describe("transcode engine", () => {
       signal: ac.signal,
       onSpawn: (c) => children.push(c),
       onProgress: (p) => progress.push(p),
+      workDirRoot: workRoot,
     });
 
     // Abort while the first rendition is still encoding.
@@ -177,10 +179,9 @@ describe("transcode engine", () => {
     expect(progress.length).toBeGreaterThan(0);
 
     // No temp dirs leaked.
-    const after = (await readdir(tmpdir())).filter((d) =>
-      d.startsWith("sf-transcode-"),
-    );
+    const after = await readdir(workRoot);
     const leaked = after.filter((d) => !before.has(d));
     expect(leaked).toEqual([]);
+    await rm(workRoot, { recursive: true, force: true });
   }, 300_000);
 });

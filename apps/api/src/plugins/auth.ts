@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { verifyAccessToken } from "../auth/tokens.js";
+import { ACCESS_COOKIE, verifyAccessToken } from "../auth/tokens.js";
 import { HttpError } from "./errors.js";
 
 export interface AuthUser {
@@ -21,12 +21,15 @@ export function registerAuth(app: FastifyInstance): void {
   app.addHook("onRequest", async (request: FastifyRequest) => {
     const header = request.headers.authorization;
     const match = header ? BEARER.exec(header) : null;
-    if (!match) {
+    // Bearer wins; fall back to the httpOnly access cookie so browser
+    // EventSource (which cannot set headers) can authenticate SSE streams.
+    const token = match?.[1] ?? request.cookies?.[ACCESS_COOKIE];
+    if (!token) {
       request.user = null;
       return;
     }
     try {
-      const payload = await verifyAccessToken(app.env, match[1]!);
+      const payload = await verifyAccessToken(app.env, token);
       request.user = { id: payload.sub, email: payload.email };
     } catch {
       request.user = null;

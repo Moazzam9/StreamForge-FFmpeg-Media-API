@@ -233,9 +233,13 @@ async function handleTranscodeJob(
           ) {
             lastPct = jobPct;
             lastWrite = now;
-            void setJobPhase(pool, job.id, "transcoding", {
-              progress: jobPct,
-            }).catch(() => {});
+            void setJobPhase(
+              pool,
+              job.id,
+              "transcoding",
+              { progress: jobPct },
+              "progress",
+            ).catch(() => {});
           }
         };
 

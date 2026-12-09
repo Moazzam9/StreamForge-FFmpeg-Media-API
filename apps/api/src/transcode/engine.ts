@@ -40,6 +40,9 @@ export interface TranscodeOptions {
   onSpawn?: (child: ChildProcess) => void;
   /** Called with overall progress 0-100. */
   onProgress?: (percent: number) => void;
+  /** Parent dir for the ffmpeg work dir (default: os.tmpdir()). Tests use
+   *  a private root so leak checks aren't confused by parallel suites. */
+  workDirRoot?: string;
 }
 
 export interface TranscodeRenditionResult {
@@ -125,7 +128,9 @@ export async function transcodeAndUpload(
     opts.onProgress?.(pct);
   };
 
-  const workDir = await mkdtemp(join(tmpdir(), "sf-transcode-"));
+  const workDir = await mkdtemp(
+    join(opts.workDirRoot ?? tmpdir(), "sf-transcode-"),
+  );
   const hlsDir = join(workDir, "hls");
   try {
     const renditionResults: TranscodeRenditionResult[] = [];

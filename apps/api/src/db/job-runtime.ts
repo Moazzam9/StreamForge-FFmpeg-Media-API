@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { JobStatus } from "@streamforge/shared";
 import type { TranscodeRenditionResult } from "../transcode/engine.js";
+import { emitJobEvent, type JobEventKind } from "./job-events.js";
 
 export interface JobRuntimeRow {
   id: string;
@@ -35,16 +36,29 @@ export async function setJobPhase(
   jobId: string,
   status: JobStatus,
   fields: { progress?: number | null; error?: string | null } = {},
+  kind: JobEventKind = "status",
 ): Promise<void> {
-  await pool.query(
+  const progress = fields.progress ?? null;
+  const { rowCount } = await pool.query(
     `UPDATE jobs
        SET status = $2,
            progress = COALESCE($3, progress),
            error = COALESCE($4, error)
      WHERE id = $1
        AND status NOT IN ('completed', 'dead', 'cancelled')`,
-    [jobId, status, fields.progress ?? null, fields.error ?? null],
+    [jobId, status, progress, fields.error ?? null],
   );
+  // Only emit when the row actually changed — a guarded-out update (job
+  // cancelled/terminal mid-flight) must not produce a stale event.
+  if ((rowCount ?? 0) > 0) {
+    await emitJobEvent(pool, {
+      jobId,
+      kind,
+      status,
+      progress,
+      message: fields.error ?? null,
+    });
+  }
 }
 
 /** Insert the next attempt row; returns its id and attempt number.
@@ -97,11 +111,19 @@ export async function finishAttempt(
 }
 
 export async function completeJob(pool: pg.Pool, jobId: string): Promise<void> {
-  await pool.query(
+  const { rowCount } = await pool.query(
     `UPDATE jobs SET status = 'completed', progress = 100, error = NULL
      WHERE id = $1 AND status NOT IN ('completed', 'dead', 'cancelled')`,
     [jobId],
   );
+  if ((rowCount ?? 0) > 0) {
+    await emitJobEvent(pool, {
+      jobId,
+      kind: "status",
+      status: "completed",
+      progress: 100,
+    });
+  }
 }
 
 /** Record a failed attempt: 'failed' (retry pending) or 'dead' (DLQ). */
@@ -111,11 +133,20 @@ export async function recordJobFailure(
   status: "failed" | "dead",
   error: string,
 ): Promise<void> {
-  await pool.query(
+  const message = error.slice(0, 4000);
+  const { rowCount } = await pool.query(
     `UPDATE jobs SET status = $2, error = $3
      WHERE id = $1 AND status NOT IN ('completed', 'cancelled', 'dead')`,
-    [jobId, status, error.slice(0, 4000)],
+    [jobId, status, message],
   );
+  if ((rowCount ?? 0) > 0) {
+    await emitJobEvent(pool, {
+      jobId,
+      kind: "error",
+      status,
+      message,
+    });
+  }
 }
 
 /** Idempotent: replace any prior rendition rows for the job, then insert. */

@@ -220,6 +220,8 @@ describe("worker lifecycle", () => {
     const done = await waitForStatus(job.id, (s) => s === "completed", 90_000);
     expect(done.progress).toBe(100);
     expect(done.output_prefix).toMatch(/^outputs\//);
+    // completeJob lands before finishAttempt — wait for the attempt row.
+    await waitForAttemptStatus(job.id, (s) => s === "succeeded", 15_000);
 
     const { rows: rends } = await app.db.query<{
       variant: string;
@@ -251,6 +253,7 @@ describe("worker lifecycle", () => {
     // Backoff retry picks it up and completes.
     const done = await waitForStatus(job.id, (s) => s === "completed", 90_000);
     expect(done.status).toBe("completed");
+    await waitForAttemptStatus(job.id, (s) => s === "succeeded", 15_000);
 
     const attempts = await attemptRows(job.id);
     expect(attempts.map((a) => a.status)).toEqual(["failed", "succeeded"]);
@@ -261,6 +264,8 @@ describe("worker lifecycle", () => {
     const job = await enqueue(mediaMissing.current!);
     const dead = await waitForStatus(job.id, (s) => s === "dead", 30_000);
     expect(dead.error).toContain("input object not found");
+    // Job row flips to 'dead' just before the attempt row closes — wait for it.
+    await waitForAttemptStatus(job.id, (s) => s === "failed", 15_000);
 
     const attempts = await attemptRows(job.id);
     expect(attempts).toHaveLength(1);
@@ -320,6 +325,7 @@ describe("worker lifecycle", () => {
     ]);
     for (const j of jobs) {
       await waitForStatus(j.id, (s) => s === "completed", 90_000);
+      await waitForAttemptStatus(j.id, (s) => s === "succeeded", 15_000);
     }
     for (const j of jobs) {
       const attempts = await attemptRows(j.id);

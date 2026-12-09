@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { JobSchema, type Job, type JobStatus } from "@streamforge/shared";
+import { emitJobEvent } from "./job-events.js";
 
 interface JobRow {
   id: string;
@@ -49,13 +50,16 @@ export async function cancelJob(
   userId: string,
   id: string,
 ): Promise<Job | null> {
-  const { rows } = await pool.query<JobRow>(
+  const { rows, rowCount } = await pool.query<JobRow>(
     `UPDATE jobs SET status = 'cancelled'
      WHERE id = $1 AND user_id = $2
        AND status IN ('queued','probing','transcoding','packaging','failed')
      RETURNING *`,
     [id, userId],
   );
+  if ((rowCount ?? 0) > 0) {
+    await emitJobEvent(pool, { jobId: id, kind: "status", status: "cancelled" });
+  }
   return rows[0] ? rowToJob(rows[0]) : null;
 }
 
@@ -65,7 +69,7 @@ export async function resetJobForRetry(
   userId: string,
   id: string,
 ): Promise<Job | null> {
-  const { rows } = await pool.query<JobRow>(
+  const { rows, rowCount } = await pool.query<JobRow>(
     `UPDATE jobs
        SET status = 'queued', progress = NULL, error = NULL
      WHERE id = $1 AND user_id = $2
@@ -73,6 +77,9 @@ export async function resetJobForRetry(
      RETURNING *`,
     [id, userId],
   );
+  if ((rowCount ?? 0) > 0) {
+    await emitJobEvent(pool, { jobId: id, kind: "status", status: "queued" });
+  }
   return rows[0] ? rowToJob(rows[0]) : null;
 }
 

@@ -7,6 +7,10 @@ export interface AccessTokenPayload {
   email: string;
 }
 
+/** httpOnly cookie carrying the short-lived access JWT — lets browser
+ *  EventSource authenticate SSE streams (no Authorization header support). */
+export const ACCESS_COOKIE = "sf_access";
+
 function secret(env: Env): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
