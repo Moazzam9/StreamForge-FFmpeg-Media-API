@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   ClapperboardIcon,
-  ForgeIcon,
   GithubIcon,
   RadioIcon,
   ShieldIcon,
@@ -65,10 +64,7 @@ export function LandingPage() {
             className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
             aria-label="StreamForge home"
           >
-            <span className="text-primary" aria-hidden="true">
-              <ForgeIcon className="h-7 w-7" />
-            </span>
-            <span className="text-lg font-bold tracking-tight">StreamForge</span>
+            <img src="/logo.png" alt="StreamForge" className="h-12 w-auto object-contain" />
           </a>
           <div className="flex items-center gap-2">
             <ThemeToggle />
