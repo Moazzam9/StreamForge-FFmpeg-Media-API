@@ -21,6 +21,7 @@
     "test:watch": "vitest",
     "migrate": "npm run migrate -w apps/api",
     "test:coverage": "vitest run --coverage",
+    "start": "npm run start -w apps/api",
     "start:api": "npm run start -w apps/api",
     "start:worker": "npm run worker:start -w apps/api"
   },
