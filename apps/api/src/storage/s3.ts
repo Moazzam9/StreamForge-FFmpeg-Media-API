@@ -90,12 +90,23 @@ export class S3Driver implements StorageDriver {
     }
   }
 
-  async getStream(key: string): Promise<NodeJS.ReadableStream> {
+  async getStream(
+    key: string,
+    range?: { start: number; end?: number },
+  ): Promise<NodeJS.ReadableStream> {
     assertSafeKey(key);
     let res;
     try {
       res = await this.client.send(
-        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          ...(range
+            ? {
+                Range: `bytes=${range.start}-${range.end ?? ""}`,
+              }
+            : {}),
+        }),
       );
     } catch (err) {
       if ((err as { name?: string }).name === "NoSuchKey") {

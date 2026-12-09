@@ -9,8 +9,12 @@ export interface StorageDriver {
   ): Promise<void>;
   /** Fetch an object as a Buffer. Throws StorageNotFoundError if missing. */
   getObject(key: string): Promise<Buffer>;
-  /** Fetch an object as a stream (for large files — never buffers fully). */
-  getStream(key: string): Promise<NodeJS.ReadableStream>;
+  /** Fetch an object as a stream (for large files — never buffers fully).
+   *  `range` requests an inclusive byte range [start, end] (end optional). */
+  getStream(
+    key: string,
+    range?: { start: number; end?: number },
+  ): Promise<NodeJS.ReadableStream>;
   /** Object size in bytes, or null if missing. */
   headObject(key: string): Promise<number | null>;
   /** Presigned GET URL valid for `expiresInSeconds`. */

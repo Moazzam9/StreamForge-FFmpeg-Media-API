@@ -20,6 +20,7 @@ import { assertSafeKey } from "../storage/driver.js";
 const MediaIdParamsSchema = z.object({ id: z.string().uuid() });
 const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 export async function mediaRoutes(app: FastifyInstance): Promise<void> {
@@ -38,9 +39,16 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
         },
       },
     },
-    async (request) => {
-      const { limit } = ListQuerySchema.parse(request.query);
-      return listMedia(app.db, request.user!.id, limit);
+    async (request, reply) => {
+      const { limit, offset } = ListQuerySchema.parse(request.query);
+      const userId = request.user!.id;
+      const [items, total] = await Promise.all([
+        listMedia(app.db, userId, limit, offset),
+        countUserMedia(app.db, userId),
+      ]);
+      // Total count lets clients paginate without a second endpoint.
+      reply.header("x-total-count", String(total));
+      return items;
     },
   );
 

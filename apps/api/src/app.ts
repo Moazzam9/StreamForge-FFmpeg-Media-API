@@ -29,6 +29,7 @@ import { uploadRoutes } from "./routes/upload.js";
 import { registerWorker } from "./worker/index.js";
 import { JobEventBus } from "./events/bus.js";
 import { eventRoutes } from "./routes/events.js";
+import { hlsRoutes } from "./routes/hls.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -116,6 +117,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(uploadRoutes);
   await app.register(jobRoutes);
   await app.register(eventRoutes);
+  await app.register(hlsRoutes);
 
   // In-process worker for production (RUN_WORKER_IN_API=true).
   if (env.runWorkerInApi) {

@@ -94,7 +94,10 @@ export class LocalDriver implements StorageDriver {
     );
   }
 
-  async getStream(key: string): Promise<NodeJS.ReadableStream> {
+  async getStream(
+    key: string,
+    range?: { start: number; end?: number },
+  ): Promise<NodeJS.ReadableStream> {
     const path = this.pathFor(key);
     try {
       const s = await stat(path);
@@ -103,7 +106,10 @@ export class LocalDriver implements StorageDriver {
       if (err instanceof StorageNotFoundError) throw err;
       throw new StorageNotFoundError(key);
     }
-    return createReadStream(path);
+    return createReadStream(
+      path,
+      range ? { start: range.start, end: range.end } : {},
+    );
   }
 
   createReadStreamFor(key: string): NodeJS.ReadableStream {

@@ -1,61 +1,32 @@
-import { useEffect, useState } from "react";
-import type { HealthResponse, Job } from "@streamforge/shared";
-import { fetchHealth, fetchJobs } from "./api";
-
-type HealthState =
-  | { kind: "loading" }
-  | { kind: "ok"; health: HealthResponse }
-  | { kind: "error" };
-
-const STATUS_BADGE: Record<Job["status"], string> = {
-  queued: "badge badge-queued",
-  probing: "badge badge-processing",
-  transcoding: "badge badge-processing",
-  packaging: "badge badge-processing",
-  completed: "badge badge-completed",
-  failed: "badge badge-failed",
-  cancelled: "badge badge-failed",
-  dead: "badge badge-failed",
-};
-
-function ForgeIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-6 w-6"
-      aria-hidden="true"
-    >
-      <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
-    </svg>
-  );
-}
-
-function HealthBadge({ state }: { state: HealthState }) {
-  if (state.kind === "loading") {
-    return (
-      <span className="badge badge-queued">
-        <span className="mr-1.5 h-2 w-2 animate-pulse rounded-full bg-muted-foreground" aria-hidden="true" />
-        Checking API…
-      </span>
-    );
-  }
-  if (state.kind === "error") {
-    return <span className="badge badge-failed">API unreachable</span>;
-  }
-  return <span className="badge badge-completed">API connected · v{state.health.version}</span>;
-}
+import { useCallback, useEffect, useState } from "react";
+import type { Job } from "@streamforge/shared";
+import { AuthProvider, useAuth } from "./auth";
+import { api, subscribeJobEvents, TERMINAL_JOB_STATUSES } from "./api";
+import { useHashRoute, navigate } from "./router";
+import { AuthPage } from "./components/AuthPage";
+import { UploadZone } from "./components/UploadZone";
+import { JobsPanel } from "./components/JobsPanel";
+import { MediaLibrary } from "./components/MediaLibrary";
+import { Player } from "./components/Player";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ForgeIcon,
+  jobBadgeTone,
+  MoonIcon,
+  LogoutIcon,
+  RefreshIcon,
+  Spinner,
+  SunIcon,
+} from "./components/ui";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(
     () => document.documentElement.classList.contains("dark"),
   );
-
   const toggle = () => {
     const next = !dark;
     setDark(next);
@@ -63,10 +34,9 @@ function ThemeToggle() {
     try {
       localStorage.setItem("sf-theme", next ? "dark" : "light");
     } catch {
-      // storage unavailable — theme still applies for this session
+      /* storage unavailable */
     }
   };
-
   return (
     <button
       type="button"
@@ -75,186 +45,345 @@ function ThemeToggle() {
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors duration-200 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      {dark ? (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
-        </svg>
-      ) : (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-        </svg>
-      )}
+      {dark ? <SunIcon /> : <MoonIcon />}
     </button>
   );
 }
 
-export default function App() {
-  const [health, setHealth] = useState<HealthState>({ kind: "loading" });
-  const [jobs, setJobs] = useState<Job[] | null>(null);
-  const [jobsError, setJobsError] = useState(false);
+type ApiHealth = "ok" | "down" | "slow";
 
+function Shell() {
+  const { session, logout } = useAuth();
+  const route = useHashRoute();
+  const [health, setHealth] = useState<ApiHealth>("ok");
+  const [jobsRefresh, setJobsRefresh] = useState(0);
+  const [playerJob, setPlayerJob] = useState<Job | null>(null);
+
+  // Health poll — a slow/failing API on a free-tier host gets a friendly
+  // "waking up" banner instead of silent errors.
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
+      const start = Date.now();
       try {
-        const h = await fetchHealth();
-        if (!cancelled) setHealth({ kind: "ok", health: h });
+        await api.health();
+        if (!cancelled) setHealth(Date.now() - start > 4_000 ? "slow" : "ok");
       } catch {
-        if (!cancelled) setHealth({ kind: "error" });
+        if (!cancelled) setHealth("down");
       }
     };
     void poll();
-    const id = setInterval(poll, 10_000);
+    const id = setInterval(poll, 15_000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const j = await fetchJobs();
-        if (!cancelled) {
-          setJobs(j);
-          setJobsError(false);
-        }
-      } catch {
-        if (!cancelled) setJobsError(true);
-      }
-    };
-    void load();
-    const id = setInterval(load, 15_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
+  if (session.kind === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner label="Restoring session…" />
+      </div>
+    );
+  }
+  if (session.kind === "anonymous") {
+    return <AuthPage />;
+  }
+
+  const user = session.user;
+  const isDashboard = route === "/" || route === "";
+  const isMedia = route.startsWith("/media");
+  const jobMatch = /^\/jobs\/([0-9a-f-]{36})/.exec(route);
+
+  const navLink = (active: boolean) =>
+    `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring ${
+      active ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"
+    }`;
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-10 border-b border-border bg-card/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <a
+            href="#/"
+            className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label="StreamForge home"
+          >
             <span className="text-primary" aria-hidden="true">
-              <ForgeIcon />
+              <ForgeIcon className="h-6 w-6" />
             </span>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-foreground">
-                StreamForge
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                Media processing service
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div aria-live="polite">
-              <HealthBadge state={health} />
-            </div>
+            <span className="hidden text-lg font-bold tracking-tight text-foreground sm:inline">
+              StreamForge
+            </span>
+          </a>
+
+          <nav className="flex items-center gap-1" aria-label="Primary">
+            <a href="#/" className={navLink(isDashboard)} aria-current={isDashboard ? "page" : undefined}>
+              Dashboard
+            </a>
+            <a href="#/media" className={navLink(isMedia)} aria-current={isMedia ? "page" : undefined}>
+              Media
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2">
             <ThemeToggle />
+            <span className="hidden max-w-40 truncate text-sm text-muted-foreground md:inline" title={user.email}>
+              {user.email}
+            </span>
+            <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => void logout()}>
+              <LogoutIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign out</span>
+            </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
-        <section aria-labelledby="jobs-heading">
-          <div className="mb-6 flex items-end justify-between">
-            <div>
-              <h2
-                id="jobs-heading"
-                className="text-2xl font-bold tracking-tight text-foreground"
-              >
-                Transcode jobs
-              </h2>
-              <p className="mt-1 text-muted-foreground">
-                Recent media processing jobs reported by the API.
-              </p>
-            </div>
-            {jobs && (
-              <span className="rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground">
-                {jobs.length} shown
-              </span>
-            )}
+      {health !== "ok" && (
+        <div className="border-b border-border bg-secondary/60">
+          <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6">
+            <Alert tone="info">
+              {health === "down"
+                ? "Can't reach the API — it may be waking up. This usually takes a few seconds on a cold start; we'll keep retrying."
+                : "The API is responding slowly — it may be waking up or under load."}
+            </Alert>
           </div>
+        </div>
+      )}
 
-          {jobsError && (
-            <div className="rounded-xl border border-border bg-card p-6 text-muted-foreground shadow-[var(--shadow-md)]">
-              Could not load jobs. Is the API running?
-            </div>
-          )}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+        {isDashboard && (
+          <div className="space-y-6">
+            <section aria-labelledby="upload-heading">
+              <h2 id="upload-heading" className="mb-3 text-xl font-bold tracking-tight text-foreground">
+                Upload &amp; transcode
+              </h2>
+              <UploadZone onJobCreated={() => setJobsRefresh((k) => k + 1)} />
+            </section>
+            <section aria-labelledby="jobs-heading">
+              <h2 id="jobs-heading" className="mb-3 text-xl font-bold tracking-tight text-foreground">
+                Jobs
+              </h2>
+              <JobsPanel refreshKey={jobsRefresh} onPlay={setPlayerJob} />
+            </section>
+          </div>
+        )}
 
-          {!jobsError && jobs === null && (
-            <div className="rounded-xl border border-border bg-card p-6 text-muted-foreground shadow-[var(--shadow-md)]">
-              Loading jobs…
-            </div>
-          )}
+        {isMedia && <MediaLibrary />}
 
-          {!jobsError && jobs !== null && jobs.length === 0 && (
-            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-              <p className="text-lg font-medium text-foreground">
-                No jobs yet
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                Jobs appear here once videos are uploaded for transcoding.
-              </p>
-            </div>
-          )}
+        {jobMatch && (
+          <JobDetail jobId={jobMatch[1]!} onChanged={() => setJobsRefresh((k) => k + 1)} />
+        )}
 
-          {!jobsError && jobs !== null && jobs.length > 0 && (
-            <ul className="grid gap-4 sm:grid-cols-2">
-              {jobs.map((job) => (
-                <li
-                  key={job.id}
-                  className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-md)] transition-all duration-200 hover:shadow-[var(--shadow-lg)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <code className="truncate text-sm text-muted-foreground">
-                      {job.id.slice(0, 8)}
-                    </code>
-                    <span className={STATUS_BADGE[job.status]}>
-                      {job.status}
-                    </span>
-                  </div>
-                  <p className="mt-3 truncate text-sm font-medium text-foreground">
-                    {job.inputKey}
-                  </p>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div
-                      className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-valuenow={job.progress ?? 0}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label={`Job ${job.id} progress`}
-                    >
-                      <div
-                        className="h-full rounded-full bg-info transition-all duration-300"
-                        style={{ width: `${job.progress ?? 0}%` }}
-                      />
-                    </div>
-                    <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
-                      {job.progress ?? 0}%
-                    </span>
-                  </div>
-                  {job.error && (
-                    <p className="mt-2 text-xs text-destructive">{job.error}</p>
-                  )}
-
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {!isDashboard && !isMedia && !jobMatch && (
+          <EmptyState
+            title="Page not found"
+            body="That page doesn't exist."
+            action={
+              <Button variant="secondary" onClick={() => navigate("/")}>
+                Back to dashboard
+              </Button>
+            }
+          />
+        )}
       </main>
 
-      <footer className="border-t border-border bg-card">
-        <div className="mx-auto max-w-5xl px-6 py-4 text-sm text-muted-foreground">
-          StreamForge · transcode → adaptive HLS
+      {playerJob && (
+        <PlayerModal job={playerJob} onClose={() => setPlayerJob(null)} />
+      )}
+
+      <footer className="border-t border-border">
+        <div className="mx-auto max-w-6xl px-4 py-4 text-xs text-muted-foreground sm:px-6">
+          StreamForge · upload → probe → transcode → adaptive HLS
         </div>
       </footer>
     </div>
+  );
+}
+
+function PlayerModal({ job, onClose }: { job: Job; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Player for job ${job.id.slice(0, 8)}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-3xl">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="truncate text-sm font-medium text-white">
+            {job.inputKey.split("/").pop()}
+          </p>
+          <Button variant="secondary" className="px-3 py-1 text-xs" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+        <Player jobId={job.id} />
+      </div>
+    </div>
+  );
+}
+
+function JobDetail({
+  jobId,
+  onChanged,
+}: {
+  jobId: string;
+  onChanged: () => void;
+}) {
+  const [job, setJob] = useState<Job | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setJob(await api.getJob(jobId));
+      setError(null);
+    } catch {
+      setError("Could not load this job.");
+    }
+  }, [jobId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const live = job !== null && !TERMINAL_JOB_STATUSES.has(job.status) && job.status !== "cancelled";
+  useEffect(() => {
+    if (!live) return;
+    return subscribeJobEvents(jobId, (e) => {
+      setJob((j) =>
+        j
+          ? {
+              ...j,
+              status: (e.status as Job["status"]) ?? j.status,
+              progress: e.progress ?? j.progress,
+              error: e.message ?? j.error,
+            }
+          : j,
+      );
+    });
+  }, [jobId, live]);
+
+  const act = async (kind: "cancel" | "retry") => {
+    setBusy(true);
+    try {
+      const updated = kind === "cancel" ? await api.cancelJob(jobId) : await api.retryJob(jobId);
+      setJob(updated);
+      onChanged();
+    } catch {
+      setError(`Could not ${kind} this job.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error && !job) {
+    return <EmptyState title="Job unavailable" body={error} />;
+  }
+  if (!job) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner label="Loading job…" />
+      </div>
+    );
+  }
+
+  const pct = job.progress ?? 0;
+  const playable = job.status === "completed";
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <a href="#/" className="text-sm text-primary hover:underline">
+          ← Back to dashboard
+        </a>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            Job {job.id.slice(0, 8)}
+          </h1>
+          <Badge tone={jobBadgeTone(job.status)}>{job.status}</Badge>
+        </div>
+      </div>
+
+      {playable && <Player jobId={job.id} />}
+
+      <Card>
+        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-muted-foreground">Input</dt>
+            <dd className="mt-0.5 break-all font-mono text-xs text-foreground">{job.inputKey}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Output prefix</dt>
+            <dd className="mt-0.5 break-all font-mono text-xs text-foreground">
+              {job.outputPrefix ?? "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Progress</dt>
+            <dd className="mt-0.5 tabular-nums text-foreground">{Math.round(pct)}%</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Created</dt>
+            <dd className="mt-0.5 text-foreground">{new Date(job.createdAt).toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Updated</dt>
+            <dd className="mt-0.5 text-foreground">{new Date(job.updatedAt).toLocaleString()}</dd>
+          </div>
+          {job.error && (
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Error</dt>
+              <dd className="mt-0.5 text-destructive">{job.error}</dd>
+            </div>
+          )}
+        </dl>
+        <div
+          className="mt-4 h-1.5 overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuenow={Math.round(pct)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${playable ? "bg-success" : "bg-info"}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {["queued", "probing", "transcoding", "packaging", "failed"].includes(job.status) && (
+            <Button variant="ghost" className="px-3 py-1.5 text-xs text-destructive" disabled={busy} onClick={() => void act("cancel")}>
+              Cancel job
+            </Button>
+          )}
+          {["failed", "dead", "cancelled"].includes(job.status) && (
+            <Button variant="secondary" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act("retry")}>
+              <RefreshIcon /> Retry job
+            </Button>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
   );
 }

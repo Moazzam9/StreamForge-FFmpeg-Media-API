@@ -20,3 +20,9 @@ apps/web/.vite/
 
 # Design system generated assets cache (keep MASTER.md)
 design-system/**/node_modules/
+
+# E2E artifacts
+e2e/.fixtures/
+e2e/test-results/
+e2e/screenshots/
+playwright-report/

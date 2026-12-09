@@ -110,10 +110,11 @@ export async function listMedia(
   pool: pg.Pool,
   userId: string,
   limit = 50,
+  offset = 0,
 ): Promise<Media[]> {
   const { rows } = await pool.query<MediaRow>(
-    "SELECT * FROM media WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
-    [userId, Math.min(Math.max(limit, 1), 200)],
+    "SELECT * FROM media WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+    [userId, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0)],
   );
   return rows.map(rowToMedia);
 }
