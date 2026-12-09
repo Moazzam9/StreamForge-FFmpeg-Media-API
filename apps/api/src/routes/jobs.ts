@@ -114,12 +114,18 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const job: Job = await createJob(app.db, userId, media.id, media.storageKey);
-      await sendTranscodeJob(app.boss, app.env, {
+      const queueJobId = await sendTranscodeJob(app.boss, app.env, {
         jobId: job.id,
         inputKey: job.inputKey,
       });
       request.log.info(
-        { jobId: job.id, inputKey: job.inputKey, userId },
+        {
+          jobId: job.id,
+          queueJobId,
+          queue: app.env.TRANSCODE_QUEUE,
+          inputKey: job.inputKey,
+          userId,
+        },
         "job enqueued",
       );
 
@@ -229,11 +235,18 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
       if (!job) {
         throw new HttpError(409, "Conflict", "job is no longer retryable");
       }
-      await sendTranscodeJob(app.boss, app.env, {
+      const queueJobId = await sendTranscodeJob(app.boss, app.env, {
         jobId: job.id,
         inputKey: job.inputKey,
       });
-      request.log.info({ jobId: id }, "job re-enqueued for retry");
+      request.log.info(
+        {
+          jobId: id,
+          queueJobId,
+          queue: app.env.TRANSCODE_QUEUE,
+        },
+        "job re-enqueued for retry",
+      );
       return job;
     },
   );

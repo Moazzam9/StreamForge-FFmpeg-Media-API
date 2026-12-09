@@ -392,6 +392,14 @@ export async function registerWorker(deps: WorkerDeps): Promise<void> {
   });
 
   const handler = async (jobs: PgBoss.Job<TranscodeJobData>[]) => {
+    logger.info(
+      {
+        queue: env.TRANSCODE_QUEUE,
+        delivered: jobs.length,
+        jobIds: jobs.map((j) => j.data?.jobId).filter(Boolean),
+      },
+      "pg-boss delivered jobs to worker",
+    );
     for (const j of jobs) {
       await handleTranscodeJob(deps, j.data);
     }
