@@ -99,7 +99,9 @@ function Shell() {
 
   const navLink = (active: boolean) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring ${
-      active ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"
+      active
+        ? "bg-primary text-on-primary shadow-[var(--shadow-sm)]"
+        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
     }`;
 
   return (
