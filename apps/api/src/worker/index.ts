@@ -386,6 +386,25 @@ export async function recoverOrphanedJobs(deps: WorkerDeps): Promise<{
 export async function registerWorker(deps: WorkerDeps): Promise<void> {
   const { boss, env, logger } = deps;
 
+  // Verify this worker is polling the same pgboss schema/DB the API sends
+  // to — a missing queue row here means sends silently no-op.
+  try {
+    const { rows } = await deps.pool.query<{ name: string }>(
+      "SELECT name FROM pgboss.queue WHERE name = $1",
+      [env.TRANSCODE_QUEUE],
+    );
+    logger.info(
+      {
+        queue: env.TRANSCODE_QUEUE,
+        queueRowFound: rows.length > 0,
+        database: env.DATABASE_URL_DIRECT.replace(/:[^:@/]+@/, ":***@").replace(/^.*@/, ""),
+      },
+      "pgboss queue state verified",
+    );
+  } catch (err) {
+    logger.warn({ err, queue: env.TRANSCODE_QUEUE }, "pgboss queue probe failed");
+  }
+
   // Crash recovery before taking new work.
   await recoverOrphanedJobs(deps).catch((err) => {
     logger.error({ err }, "startup recovery failed");

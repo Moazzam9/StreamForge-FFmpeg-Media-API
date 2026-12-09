@@ -30,6 +30,15 @@ export async function sendTranscodeJob(
   boss: PgBoss,
   env: Env,
   data: TranscodeJobData,
-): Promise<string | null> {
-  return boss.send(env.TRANSCODE_QUEUE, data, transcodeSendOptions(env));
+): Promise<string> {
+  const id = await boss.send(env.TRANSCODE_QUEUE, data, transcodeSendOptions(env));
+  // pg-boss returns null (not an error) when the insert is swallowed by
+  // ON CONFLICT — almost always a missing pgboss.queue row. Never let a
+  // route report success for a job that was never queued.
+  if (id === null) {
+    throw new Error(
+      `pg-boss refused to enqueue job ${data.jobId} on queue '${env.TRANSCODE_QUEUE}' — queue row missing or insert conflicted`,
+    );
+  }
+  return id;
 }
