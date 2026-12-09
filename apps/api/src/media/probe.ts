@@ -69,7 +69,14 @@ export function parseProbe(raw: FfprobeOutput): ProbeResult {
 
 /** Probe + parse + validate a media file. Throws HttpError(422) on rejection. */
 export async function probeAndValidate(
-  env: Pick<Env, "FFPROBE_PATH" | "ALLOWED_VIDEO_CODECS" | "UPLOAD_MAX_DURATION_SECONDS">,
+  env: Pick<
+    Env,
+    | "FFPROBE_PATH"
+    | "ALLOWED_VIDEO_CODECS"
+    | "UPLOAD_MAX_DURATION_SECONDS"
+    | "UPLOAD_MAX_WIDTH_PX"
+    | "UPLOAD_MAX_HEIGHT_PX"
+  >,
   file: string,
 ): Promise<ProbeResult> {
   const { ffprobePath } = resolveFfmpegPaths(env);
@@ -107,6 +114,16 @@ export async function probeAndValidate(
       422,
       "Unprocessable Entity",
       `media duration exceeds limit of ${env.UPLOAD_MAX_DURATION_SECONDS}s`,
+    );
+  }
+  if (
+    (env.UPLOAD_MAX_WIDTH_PX > 0 && (probe.width ?? 0) > env.UPLOAD_MAX_WIDTH_PX) ||
+    (env.UPLOAD_MAX_HEIGHT_PX > 0 && (probe.height ?? 0) > env.UPLOAD_MAX_HEIGHT_PX)
+  ) {
+    throw new HttpError(
+      422,
+      "Unprocessable Entity",
+      `resolution ${probe.width ?? "?"}x${probe.height ?? "?"} exceeds limit of ${env.UPLOAD_MAX_WIDTH_PX}x${env.UPLOAD_MAX_HEIGHT_PX}px`,
     );
   }
   return probe;

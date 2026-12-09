@@ -181,6 +181,17 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
     },
     async (request, reply) => {
       const { id } = MediaIdParamsSchema.parse(request.params);
+      const existing = await getMedia(app.db, request.user!.id, id);
+      if (!existing) {
+        throw new HttpError(404, "Not Found", `media not found: ${id}`);
+      }
+      if (existing.protected) {
+        throw new HttpError(
+          409,
+          "Conflict",
+          "seeded demo media cannot be deleted",
+        );
+      }
       const deleted = await deleteMedia(app.db, request.user!.id, id);
       if (!deleted) {
         throw new HttpError(404, "Not Found", `media not found: ${id}`);

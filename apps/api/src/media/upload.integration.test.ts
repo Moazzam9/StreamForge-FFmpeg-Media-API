@@ -287,8 +287,9 @@ describe("memory-flat streaming", () => {
     });
     const after = process.memoryUsage().rss;
 
-    // Invalid bytes → probe rejects, but the whole body was streamed to disk.
-    expect(res.statusCode).toBe(422);
+    // Invalid bytes → probe rejects (422), or the demo size cap rejects
+    // earlier (413) — either way the whole body was streamed, not buffered.
+    expect([413, 422]).toContain(res.statusCode);
     const deltaMB = (after - before) / (1024 * 1024);
     expect(deltaMB).toBeLessThan(64);
     // sanity: the streamed body really was ~128 MB

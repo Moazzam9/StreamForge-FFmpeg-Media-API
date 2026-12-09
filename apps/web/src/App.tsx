@@ -53,7 +53,7 @@ function ThemeToggle() {
 type ApiHealth = "ok" | "down" | "slow";
 
 function Shell() {
-  const { session, logout } = useAuth();
+  const { session, logout, config } = useAuth();
   const route = useHashRoute();
   const [health, setHealth] = useState<ApiHealth>("ok");
   const [jobsRefresh, setJobsRefresh] = useState(0);
@@ -140,6 +140,17 @@ function Shell() {
         </div>
       </header>
 
+      {config?.demoMode && (
+        <div className="border-b border-info/40 bg-info/10">
+          <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6">
+            <p className="text-xs font-medium text-foreground">
+              Public demo — signed in as {user.email}. Uploads are temporary
+              and may be cleaned up automatically.
+            </p>
+          </div>
+        </div>
+      )}
+
       {health !== "ok" && (
         <div className="border-b border-border bg-secondary/60">
           <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6">
@@ -155,6 +166,7 @@ function Shell() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
         {isDashboard && (
           <div className="space-y-6">
+            {config?.demoMode && <TryItGuide />}
             <section aria-labelledby="upload-heading">
               <h2 id="upload-heading" className="mb-3 text-xl font-bold tracking-tight text-foreground">
                 Upload &amp; transcode
@@ -199,6 +211,48 @@ function Shell() {
         </div>
       </footer>
     </div>
+  );
+}
+
+/** Short "try it" guide shown on the dashboard in demo mode. */
+function TryItGuide() {
+  const [dismissed, setDismissed] = useState(
+    () => localStorage.getItem("sf-hide-tryit") === "1",
+  );
+  if (dismissed) return null;
+  const steps = [
+    "Upload a short clip below (under the demo size/duration limits).",
+    "Watch live progress on the job card — powered by SSE.",
+    "Press Play to stream the adaptive HLS output and switch quality.",
+  ];
+  return (
+    <Card className="border-info/40">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-foreground">Try it</h2>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+            {steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        </div>
+        <Button
+          variant="ghost"
+          className="px-2 py-1 text-xs"
+          aria-label="Dismiss try-it guide"
+          onClick={() => {
+            setDismissed(true);
+            try {
+              localStorage.setItem("sf-hide-tryit", "1");
+            } catch {
+              /* storage unavailable */
+            }
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    </Card>
   );
 }
 

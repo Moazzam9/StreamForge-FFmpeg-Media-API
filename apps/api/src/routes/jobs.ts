@@ -13,7 +13,11 @@ import {
   listJobs,
   resetJobForRetry,
 } from "../db/jobs.js";
-import { countActiveJobs, getMedia } from "../db/media.js";
+import {
+  countActiveJobs,
+  countActiveJobsGlobal,
+  getMedia,
+} from "../db/media.js";
 import { toJsonSchema } from "../lib/json-schema.js";
 import { sendTranscodeJob } from "../queue/queues.js";
 import { HttpError } from "../plugins/errors.js";
@@ -85,6 +89,18 @@ export async function jobRoutes(app: FastifyInstance): Promise<void> {
           "Too Many Requests",
           `active job quota reached (${app.env.QUOTA_MAX_ACTIVE_JOBS_PER_USER})`,
         );
+      }
+
+      // Global cap: the host has finite CPU — refuse rather than queue forever.
+      if (app.env.MAX_CONCURRENT_JOBS > 0) {
+        const globalActive = await countActiveJobsGlobal(app.db);
+        if (globalActive >= app.env.MAX_CONCURRENT_JOBS) {
+          throw new HttpError(
+            429,
+            "Too Many Requests",
+            "the server is busy processing other jobs — try again shortly",
+          );
+        }
       }
 
       // The stored object must actually exist.

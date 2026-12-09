@@ -324,7 +324,7 @@ async function pollCancelledJobs(
 }
 
 /** Remove orphaned temp dirs left by crashed workers / killed ffmpeg. */
-async function sweepTempDirs(maxAgeMs: number): Promise<number> {
+export async function sweepTempDirs(maxAgeMs: number): Promise<number> {
   const dir = tmpdir();
   const cutoff = Date.now() - maxAgeMs;
   let removed = 0;

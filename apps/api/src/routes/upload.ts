@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { MediaSchema, type Media } from "@streamforge/shared";
 import {
   countUserMedia,
+  countUserUploadsSince,
   createMedia,
   findMediaByChecksum,
   sumUserMediaBytes,
@@ -101,10 +102,27 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
         }
 
         // Quotas.
-        const [count, bytes] = await Promise.all([
+        const [count, bytes, uploadsToday] = await Promise.all([
           countUserMedia(app.db, userId),
           sumUserMediaBytes(app.db, userId),
+          env.QUOTA_MAX_UPLOADS_PER_DAY > 0
+            ? countUserUploadsSince(
+                app.db,
+                userId,
+                new Date(Date.now() - 24 * 60 * 60 * 1000),
+              )
+            : Promise.resolve(0),
         ]);
+        if (
+          env.QUOTA_MAX_UPLOADS_PER_DAY > 0 &&
+          uploadsToday >= env.QUOTA_MAX_UPLOADS_PER_DAY
+        ) {
+          throw new HttpError(
+            429,
+            "Too Many Requests",
+            `daily upload limit reached (${env.QUOTA_MAX_UPLOADS_PER_DAY} per 24h) — try again tomorrow`,
+          );
+        }
         if (count >= env.QUOTA_MAX_MEDIA_PER_USER) {
           throw new HttpError(
             429,
@@ -153,6 +171,14 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
               : {}),
             ...(probe.formatName !== null
               ? { formatName: probe.formatName }
+              : {}),
+            // Visitor media expires; seeded/protected rows never do.
+            ...(env.MEDIA_TTL_HOURS > 0
+              ? {
+                  expiresAt: new Date(
+                    Date.now() + env.MEDIA_TTL_HOURS * 60 * 60 * 1000,
+                  ),
+                }
               : {}),
           });
         } catch (err) {

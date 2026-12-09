@@ -15,6 +15,8 @@ interface MediaRow {
   audio_codecs: string[] | null;
   bitrate_bps: string | number | null; // BIGINT comes back as string
   format_name: string | null;
+  expires_at: Date | null;
+  protected: boolean;
   created_at: Date;
 }
 
@@ -33,6 +35,8 @@ function rowToMedia(row: MediaRow): Media {
     audioCodecs: row.audio_codecs,
     bitrateBps: row.bitrate_bps === null ? null : Number(row.bitrate_bps),
     formatName: row.format_name,
+    expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
+    protected: row.protected,
     createdAt: row.created_at.toISOString(),
   });
 }
@@ -50,6 +54,8 @@ export interface NewMedia {
   audioCodecs?: string[];
   bitrateBps?: number;
   formatName?: string;
+  expiresAt?: Date;
+  protected?: boolean;
 }
 
 export async function createMedia(
@@ -61,8 +67,8 @@ export async function createMedia(
     `INSERT INTO media
        (user_id, storage_key, filename, content_type, size_bytes,
         duration_ms, width, height, checksum, video_codec, audio_codecs,
-        bitrate_bps, format_name)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        bitrate_bps, format_name, expires_at, protected)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
     [
       userId,
       input.storageKey,
@@ -77,6 +83,8 @@ export async function createMedia(
       input.audioCodecs ? JSON.stringify(input.audioCodecs) : null,
       input.bitrateBps ?? null,
       input.formatName ?? null,
+      input.expiresAt ?? null,
+      input.protected ?? false,
     ],
   );
   return rowToMedia(rows[0]!);
@@ -155,4 +163,62 @@ export async function countActiveJobs(pool: pg.Pool, userId: string): Promise<nu
     [userId],
   );
   return Number(rows[0]!.count);
+}
+
+/** In-flight jobs across ALL users — the global concurrency cap. */
+export async function countActiveJobsGlobal(pool: pg.Pool): Promise<number> {
+  const { rows } = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM jobs
+     WHERE status IN ('queued','probing','transcoding','packaging','failed')`,
+  );
+  return Number(rows[0]!.count);
+}
+
+/** Uploads created within the trailing window (daily quota). */
+export async function countUserUploadsSince(
+  pool: pg.Pool,
+  userId: string,
+  since: Date,
+): Promise<number> {
+  const { rows } = await pool.query<{ count: string }>(
+    "SELECT count(*)::text AS count FROM media WHERE user_id = $1 AND created_at >= $2",
+    [userId, since],
+  );
+  return Number(rows[0]!.count);
+}
+
+export async function findMediaByStorageKey(
+  pool: pg.Pool,
+  userId: string,
+  storageKey: string,
+): Promise<Media | null> {
+  const { rows } = await pool.query<MediaRow>(
+    "SELECT * FROM media WHERE user_id = $1 AND storage_key = $2",
+    [userId, storageKey],
+  );
+  return rows[0] ? rowToMedia(rows[0]) : null;
+}
+
+export interface ExpiredMediaRow {
+  id: string;
+  user_id: string;
+  storage_key: string;
+}
+
+/** Unprotected media past its expiry — the cleanup sweeper's work list. */
+export async function listExpiredMedia(
+  pool: pg.Pool,
+  now: Date = new Date(),
+): Promise<ExpiredMediaRow[]> {
+  const { rows } = await pool.query<ExpiredMediaRow>(
+    `SELECT id, user_id, storage_key FROM media
+     WHERE expires_at IS NOT NULL AND expires_at <= $1 AND NOT protected`,
+    [now],
+  );
+  return rows;
+}
+
+export async function deleteMediaById(pool: pg.Pool, id: string): Promise<boolean> {
+  const { rowCount } = await pool.query("DELETE FROM media WHERE id = $1", [id]);
+  return (rowCount ?? 0) > 0;
 }

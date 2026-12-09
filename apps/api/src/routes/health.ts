@@ -51,4 +51,26 @@ export async function healthRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  app.get(
+    "/api/config",
+    {
+      schema: {
+        tags: ["health"],
+        summary: "Public client configuration (demo mode flag)",
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              demoMode: { type: "boolean" },
+              demoEmail: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    async () => ({
+      demoMode: app.env.demoMode,
+      ...(app.env.demoMode ? { demoEmail: app.env.DEMO_USER_EMAIL } : {}),
+    }),
+  );
 }

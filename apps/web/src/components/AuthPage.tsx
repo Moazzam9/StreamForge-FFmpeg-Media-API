@@ -4,12 +4,13 @@ import { ApiError } from "../api";
 import { Alert, Button, Field, ForgeIcon, Input } from "./ui";
 
 export function AuthPage() {
-  const { login, register } = useAuth();
+  const { login, register, demoLogin, config } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -107,6 +108,32 @@ export function AuthPage() {
             {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
           </Button>
         </form>
+
+        {config?.demoMode && (
+          <div className="mt-4 rounded-xl border border-info/40 bg-info/10 p-4">
+            <p className="text-sm font-semibold text-foreground">Public demo</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Explore StreamForge without signing up — uploads are temporary
+              and a few short sample videos are ready to play.
+            </p>
+            <Button
+              variant="secondary"
+              className="mt-3 w-full"
+              disabled={demoBusy || busy}
+              onClick={() => {
+                setError(null);
+                setDemoBusy(true);
+                demoLogin()
+                  .catch(() =>
+                    setError("Demo sign-in failed — the demo account may not be seeded yet."),
+                  )
+                  .finally(() => setDemoBusy(false));
+              }}
+            >
+              {demoBusy ? "Signing in…" : "Sign in as demo user"}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

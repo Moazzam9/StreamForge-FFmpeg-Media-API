@@ -19,12 +19,14 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "migrate": "npm run migrate -w apps/api"
+    "migrate": "npm run migrate -w apps/api",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@eslint/js": "^9.16.0",
     "@playwright/test": "^1.56.1",
     "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "concurrently": "^9.2.5",
     "eslint": "^9.16.0",
     "globals": "^15.14.0",

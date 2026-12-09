@@ -74,6 +74,10 @@ export const MediaSchema = z.object({
   bitrateBps: z.number().int().min(0).nullable(),
   /** ffprobe format_name (container), e.g. "mov,mp4,m4a,3gp,3g2,mj2". */
   formatName: z.string().nullable(),
+  /** Visitor-media expiry (ISO); null = kept forever. */
+  expiresAt: z.string().datetime().nullable(),
+  /** Seeded/demo rows cannot be deleted and never expire. */
+  protected: z.boolean(),
   createdAt: z.string().datetime(),
 });
 export type Media = z.infer<typeof MediaSchema>;

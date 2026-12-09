@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { User } from "@streamforge/shared";
-import { api, ApiError } from "./api";
+import { api, ApiError, type PublicConfig } from "./api";
 
 type Session =
   | { kind: "loading" }
@@ -17,8 +17,11 @@ type Session =
 
 interface AuthContextValue {
   session: Session;
+  /** Public client config (demo mode flag) — null until fetched. */
+  config: PublicConfig | null;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  demoLogin: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -26,6 +29,15 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>({ kind: "loading" });
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+
+  // Public config (demo mode) — independent of auth.
+  useEffect(() => {
+    api
+      .config()
+      .then(setConfig)
+      .catch(() => setConfig({ demoMode: false }));
+  }, []);
 
   // Restore the session from the refresh cookie on first load.
   useEffect(() => {
@@ -59,6 +71,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession({ kind: "authenticated", user: res.user });
   }, []);
 
+  const demoLogin = useCallback(async () => {
+    const res = await api.demoLogin();
+    setSession({ kind: "authenticated", user: res.user });
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -71,8 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ session, login, register, logout }),
-    [session, login, register, logout],
+    () => ({ session, config, login, register, demoLogin, logout }),
+    [session, config, login, register, demoLogin, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

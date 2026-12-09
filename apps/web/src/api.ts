@@ -55,14 +55,22 @@ const del = <T>(path: string) => request<T>("DELETE", path);
 // The browser authenticates via the httpOnly `sf_access` cookie (set by
 // login/register/refresh), so no token handling is needed here.
 
+export interface PublicConfig {
+  demoMode: boolean;
+  demoEmail?: string;
+}
+
 export const api = {
   health: () => get<HealthResponse>("/health"),
+  config: () => get<PublicConfig>("/api/config"),
 
   register: (email: string, password: string) =>
     post<AuthResponse>("/api/auth/register", { email, password }),
   login: (email: string, password: string) =>
     post<AuthResponse>("/api/auth/login", { email, password }),
   logout: () => post<void>("/api/auth/logout"),
+  /** One-click demo sign-in — only exists when the API runs DEMO_MODE. */
+  demoLogin: () => post<AuthResponse>("/api/auth/demo-login"),
   /** Rotates the refresh cookie and returns the current user. */
   refresh: () => post<AuthResponse>("/api/auth/refresh"),
   me: () => get<User>("/api/auth/me"),

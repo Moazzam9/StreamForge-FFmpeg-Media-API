@@ -142,6 +142,45 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   );
 
   app.post(
+    "/api/auth/demo-login",
+    {
+      config: AUTH_LIMIT,
+      schema: {
+        tags: ["auth"],
+        summary: "One-click sign-in for the seeded demo user (DEMO_MODE only)",
+        response: {
+          200: toJsonSchema(AuthResponseSchema),
+          401: { type: "object", additionalProperties: true },
+          404: { type: "object", additionalProperties: true },
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!app.env.demoMode) {
+        throw new HttpError(404, "Not Found", "demo login is disabled");
+      }
+      const email = app.env.DEMO_USER_EMAIL;
+      const password = app.env.DEMO_USER_PASSWORD;
+      try {
+        let result: AuthResult;
+        try {
+          result = await login(app.env, app.db, email, password);
+        } catch (err) {
+          // Demo account not seeded yet — create it lazily.
+          if (err instanceof AuthError && err.code === "invalid_credentials") {
+            result = await register(app.env, app.db, email, password);
+          } else {
+            throw err;
+          }
+        }
+        return sendAuth(app, reply, result, 200);
+      } catch (err) {
+        mapAuthError(err);
+      }
+    },
+  );
+
+  app.post(
     "/api/auth/refresh",
     {
       config: AUTH_LIMIT,

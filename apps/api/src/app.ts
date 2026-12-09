@@ -30,6 +30,7 @@ import { registerWorker } from "./worker/index.js";
 import { JobEventBus } from "./events/bus.js";
 import { eventRoutes } from "./routes/events.js";
 import { hlsRoutes } from "./routes/hls.js";
+import { runCleanup, startCleanupScheduler } from "./cleanup/sweeper.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -130,7 +131,21 @@ export async function buildApp(): Promise<FastifyInstance> {
     });
   }
 
+  // Expired visitor media + orphaned temp files. One pass at boot, then
+  // on CLEANUP_INTERVAL_MINUTES. Never blocks startup on failure.
+  const cleanupDeps = {
+    pool: app.db,
+    storage: app.storage,
+    env,
+    logger,
+  };
+  void runCleanup(cleanupDeps).catch((err) => {
+    logger.warn({ err }, "startup cleanup pass failed");
+  });
+  const stopCleanup = startCleanupScheduler(cleanupDeps);
+
   app.addHook("onClose", async () => {
+    stopCleanup();
     await eventBus.stop();
     await app.boss.stop({ graceful: true, timeout: 10_000 });
     await app.db.end();

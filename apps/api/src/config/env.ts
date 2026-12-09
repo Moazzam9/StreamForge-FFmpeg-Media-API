@@ -75,6 +75,27 @@ const EnvSchema = z.object({
     .int()
     .min(1)
     .default(4 * 60 * 60), // 4 hours
+  /** Max frame dimensions accepted at upload; 0 = unlimited. */
+  UPLOAD_MAX_WIDTH_PX: z.coerce.number().int().min(0).default(0),
+  UPLOAD_MAX_HEIGHT_PX: z.coerce.number().int().min(0).default(0),
+  /** Per-user uploads allowed per rolling 24h; 0 = unlimited. */
+  QUOTA_MAX_UPLOADS_PER_DAY: z.coerce.number().int().min(0).default(0),
+  /** Global cap on in-flight jobs across all users; 0 = unlimited. */
+  MAX_CONCURRENT_JOBS: z.coerce.number().int().min(0).default(0),
+  /** Visitor uploads expire after this many hours; 0 = never. */
+  MEDIA_TTL_HOURS: z.coerce.number().int().min(0).default(0),
+  /** How often the cleanup sweeper runs; 0 disables the interval. */
+  CLEANUP_INTERVAL_MINUTES: z.coerce.number().int().min(0).default(60),
+
+  // ── Demo mode / seeding ──
+  DEMO_MODE: boolFromEnv,
+  DEMO_USER_EMAIL: z.string().email().default("demo@streamforge.dev"),
+  DEMO_USER_PASSWORD: z
+    .string()
+    .min(8)
+    .max(128)
+    .default("demo-streamforge"),
+  SEED_SAMPLE_COUNT: z.coerce.number().int().min(0).max(10).default(3),
   ALLOWED_VIDEO_CODECS: z
     .string()
     .default("h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,prores,dnxhd,theora")
@@ -91,6 +112,7 @@ export type Env = z.infer<typeof EnvSchema> & {
   runWorkerInApi: boolean;
   s3ForcePathStyle: boolean;
   cookieSecure: boolean;
+  demoMode: boolean;
 };
 
 function formatIssues(error: z.ZodError): string {
@@ -145,5 +167,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     runWorkerInApi: env.RUN_WORKER_IN_API ?? false,
     s3ForcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
     cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === "production",
+    demoMode: env.DEMO_MODE ?? false,
   };
 }
