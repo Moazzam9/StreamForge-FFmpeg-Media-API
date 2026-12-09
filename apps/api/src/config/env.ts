@@ -89,6 +89,8 @@ const EnvSchema = z.object({
 
   // ── Demo mode / seeding ──
   DEMO_MODE: boolFromEnv,
+  /** Directory containing the built SPA (index.html). Auto-detected if unset. */
+  WEB_DIST_DIR: z.string().optional(),
   DEMO_USER_EMAIL: z.string().email().default("demo@streamforge.dev"),
   DEMO_USER_PASSWORD: z
     .string()
@@ -157,6 +159,55 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
         .map((m) => `  - ${m}`)
         .join("\n")}`,
     );
+  }
+
+  // ── Production boot guards ──
+  // A public demo deploy must never come up with dev defaults or
+  // localhost-only settings. Each failure names the variable to set.
+  if (env.NODE_ENV === "production") {
+    const problems: string[] = [];
+
+    if (/^(change-?me|dev|test|secret|password|demo|example|your[-_]|streamforge)/i.test(env.JWT_SECRET)) {
+      problems.push(
+        "JWT_SECRET looks like a default/placeholder — set a random 32+ char secret",
+      );
+    }
+    if (!source.CORS_ORIGIN || env.CORS_ORIGIN === "http://localhost:5173") {
+      problems.push(
+        "CORS_ORIGIN is unset or still the localhost default — set the public origin",
+      );
+    }
+    if (source.COOKIE_SECURE === "false") {
+      problems.push(
+        "COOKIE_SECURE=false in production — the deployment serves HTTPS; remove it or set true",
+      );
+    }
+    if (/localhost|127\.0\.0\.1/.test(env.DATABASE_URL)) {
+      problems.push(
+        "DATABASE_URL points at localhost — set the production PostgreSQL URL",
+      );
+    }
+    if (env.STORAGE_DRIVER === "local") {
+      problems.push(
+        "STORAGE_DRIVER=local loses uploads on redeploy — set STORAGE_DRIVER=s3 with the object-storage endpoint",
+      );
+    }
+    if (env.DEMO_MODE) {
+      if (
+        !source.DEMO_USER_PASSWORD ||
+        env.DEMO_USER_PASSWORD === "demo-streamforge"
+      ) {
+        problems.push(
+          "DEMO_MODE=true in production requires an explicit non-default DEMO_USER_PASSWORD",
+        );
+      }
+    }
+
+    if (problems.length > 0) {
+      throw new Error(
+        `Refusing to boot in production:\n${problems.map((p) => `  - ${p}`).join("\n")}`,
+      );
+    }
   }
 
   return {

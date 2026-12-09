@@ -35,6 +35,10 @@ function sendProblem(
 
 export function registerErrorHandlers(app: FastifyInstance, logger: Logger): void {
   app.setNotFoundHandler((request: FastifyRequest, reply: FastifyReply) => {
+    // SPA fallback (set by routes/static.ts when a web build exists):
+    // non-API GETs get index.html; everything else stays problem+json.
+    const spa = app.spaFallback?.(request, reply);
+    if (spa !== undefined) return spa;
     return sendProblem(reply, 404, "Not Found", `Route ${request.method} ${request.url} not found`);
   });
 

@@ -45,6 +45,9 @@ export default defineConfig({
       // re-inject them whenever a test deletes the var.
       MAX_CONCURRENT_JOBS: "0",
       DEMO_MODE: "false",
+      // Keep SPA static serving off in tests unless a test opts in —
+      // apps/web/dist may or may not exist depending on build state.
+      WEB_DIST_DIR: "./__no_web_dist__",
     },
   },
   resolve: {

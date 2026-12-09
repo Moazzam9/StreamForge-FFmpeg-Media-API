@@ -31,6 +31,7 @@ import { JobEventBus } from "./events/bus.js";
 import { eventRoutes } from "./routes/events.js";
 import { hlsRoutes } from "./routes/hls.js";
 import { runCleanup, startCleanupScheduler } from "./cleanup/sweeper.js";
+import { registerWebStatic } from "./routes/static.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -43,6 +44,11 @@ declare module "fastify" {
       request: FastifyRequest,
       reply: FastifyReply,
     ) => Promise<void>;
+    /** Optional SPA fallback installed by routes/static.ts. */
+    spaFallback?: (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => unknown;
   }
 }
 
@@ -119,6 +125,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(jobRoutes);
   await app.register(eventRoutes);
   await app.register(hlsRoutes);
+
+  // Serve the built SPA on the same origin (single-service deploy).
+  // No-op when apps/web/dist doesn't exist (dev without a build, tests).
+  await registerWebStatic(app);
 
   // In-process worker for production (RUN_WORKER_IN_API=true).
   if (env.runWorkerInApi) {

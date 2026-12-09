@@ -79,3 +79,87 @@ describe("loadEnv", () => {
     expect(env.corsOrigins).toEqual(["http://a.test", "https://b.test"]);
   });
 });
+
+describe("loadEnv production guards", () => {
+  const PROD = {
+    NODE_ENV: "production",
+    DATABASE_URL: "postgres://u:p@ep-x.neon.tech/db?sslmode=require",
+    DATABASE_URL_DIRECT: "postgres://u:p@ep-x.neon.tech/db?sslmode=require",
+    JWT_SECRET: "a".repeat(48),
+    CORS_ORIGIN: "https://streamforge.example.com",
+    STORAGE_DRIVER: "s3",
+    S3_ENDPOINT: "https://minio.internal:9000",
+    S3_ACCESS_KEY_ID: "key",
+    S3_SECRET_ACCESS_KEY: "secret",
+  };
+
+  it("accepts a fully-configured production env", () => {
+    const env = loadEnv(PROD);
+    expect(env.NODE_ENV).toBe("production");
+    expect(env.cookieSecure).toBe(true); // secure cookies default on in prod
+  });
+
+  it("refuses localhost database URLs", () => {
+    expect(() =>
+      loadEnv({ ...PROD, DATABASE_URL: "postgres://u:p@localhost:5432/db" }),
+    ).toThrow(/localhost/);
+  });
+
+  it("refuses STORAGE_DRIVER=local (ephemeral filesystem)", () => {
+    expect(() =>
+      loadEnv({
+        ...PROD,
+        STORAGE_DRIVER: "local",
+        S3_ENDPOINT: undefined,
+        S3_ACCESS_KEY_ID: undefined,
+        S3_SECRET_ACCESS_KEY: undefined,
+      }),
+    ).toThrow(/STORAGE_DRIVER=local/);
+  });
+
+  it("refuses the default CORS origin", () => {
+    expect(() =>
+      loadEnv({ ...PROD, CORS_ORIGIN: "http://localhost:5173" }),
+    ).toThrow(/CORS_ORIGIN/);
+    expect(() => loadEnv({ ...PROD, CORS_ORIGIN: undefined })).toThrow(
+      /CORS_ORIGIN/,
+    );
+  });
+
+  it("refuses placeholder JWT secrets", () => {
+    for (const bad of [
+      "change-me-change-me-change-me-1234",
+      "dev-secret-dev-secret-dev-secret",
+      "your-jwt-secret-here-replace-me-please",
+    ]) {
+      expect(() => loadEnv({ ...PROD, JWT_SECRET: bad })).toThrow(/JWT_SECRET/);
+    }
+  });
+
+  it("refuses COOKIE_SECURE=false in production", () => {
+    expect(() =>
+      loadEnv({ ...PROD, COOKIE_SECURE: "false" }),
+    ).toThrow(/COOKIE_SECURE/);
+  });
+
+  it("refuses DEMO_MODE with the default demo password", () => {
+    expect(() =>
+      loadEnv({ ...PROD, DEMO_MODE: "true" }),
+    ).toThrow(/DEMO_USER_PASSWORD/);
+    expect(() =>
+      loadEnv({
+        ...PROD,
+        DEMO_MODE: "true",
+        DEMO_USER_PASSWORD: "demo-streamforge",
+      }),
+    ).toThrow(/DEMO_USER_PASSWORD/);
+    // Explicit strong password is fine.
+    expect(() =>
+      loadEnv({
+        ...PROD,
+        DEMO_MODE: "true",
+        DEMO_USER_PASSWORD: "a-totally-unique-passphrase",
+      }),
+    ).not.toThrow();
+  });
+});

@@ -20,7 +20,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate": "npm run migrate -w apps/api",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "start:api": "npm run start -w apps/api",
+    "start:worker": "npm run worker:start -w apps/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.16.0",
@@ -37,5 +39,12 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "4.70.1"
+  },
+  "allowScripts": {
+    "ffmpeg-static": true,
+    "esbuild": true
   }
 }
