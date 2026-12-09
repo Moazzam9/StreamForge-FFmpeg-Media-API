@@ -23,6 +23,25 @@ export function ForgeIcon({ className = "h-6 w-6" }: IconProps) {
   );
 }
 
+/** Brand logo that swaps artwork with the theme (black on light, color on dark). */
+export function Logo({ className = "h-8 w-auto" }: IconProps) {
+  return (
+    <>
+      <img
+        src="/logo-black.png"
+        alt="StreamForge"
+        className={`${className} brand-logo-light object-contain`}
+      />
+      <img
+        src="/logo.png"
+        alt=""
+        aria-hidden="true"
+        className={`${className} brand-logo-dark object-contain`}
+      />
+    </>
+  );
+}
+
 export function UploadIcon(props: IconProps) {
   return (
     <svg {...iconBase} className={props.className ?? "h-5 w-5"}>

@@ -117,6 +117,20 @@ body {
   }
 }
 
+/* Theme-aware brand logo: black artwork on light, default on dark. */
+.brand-logo-light {
+  display: block;
+}
+.brand-logo-dark {
+  display: none;
+}
+.dark .brand-logo-light {
+  display: none;
+}
+.dark .brand-logo-dark {
+  display: block;
+}
+
 /* hls.js player container — always dark regardless of app theme. */
 .video-surface {
   background: var(--color-video);

@@ -9,6 +9,7 @@ import {
   Card,
   ClapperboardIcon,
   GithubIcon,
+  Logo,
   RadioIcon,
   ShieldIcon,
 } from "./ui";
@@ -64,7 +65,7 @@ export function LandingPage() {
             className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
             aria-label="StreamForge home"
           >
-            <img src="/logo.png" alt="StreamForge" className="h-12 w-auto object-contain" />
+            <Logo className="h-12 w-auto" />
           </a>
           <div className="flex items-center gap-2">
             <ThemeToggle />

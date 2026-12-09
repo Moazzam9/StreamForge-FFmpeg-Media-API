@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
 import { ApiError } from "../api";
-import { Alert, Button, Field, Input } from "./ui";
+import { Alert, Button, Field, Input, Logo } from "./ui";
 
 export function AuthPage() {
   const { login, register, demoLogin, config } = useAuth();
@@ -36,7 +36,7 @@ export function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <img src="/logo.png" alt="StreamForge" className="h-20 w-auto object-contain" />
+          <Logo className="h-20 w-auto" />
           <p className="text-sm text-muted-foreground">
             Sign in to your media processing workspace
           </p>

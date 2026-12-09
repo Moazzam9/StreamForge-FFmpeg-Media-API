@@ -17,6 +17,7 @@ import {
   Card,
   EmptyState,
   jobBadgeTone,
+  Logo,
   LogoutIcon,
   RefreshIcon,
   Spinner,
@@ -113,7 +114,7 @@ function Shell() {
             className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
             aria-label="StreamForge dashboard"
           >
-            <img src="/logo.png" alt="" aria-hidden="true" className="h-9 w-auto object-contain" />
+            <Logo className="h-9 w-auto" />
           </a>
 
           <nav className="flex items-center gap-1" aria-label="Primary">
