@@ -51,7 +51,7 @@ test("upload → live progress → HLS playback with quality switching", async (
   await ensureFixture();
 
   // ── 1. Register a fresh user through the UI ──────────────────────────
-  await page.goto("/#/");
+  await page.goto("/#/login");
   await expect(page.getByRole("heading", { name: "StreamForge" })).toBeVisible();
   const email = `e2e-${Date.now().toString(36)}@test.dev`;
   await page.getByLabel("Email").fill(email);
@@ -134,7 +134,7 @@ test("upload → live progress → HLS playback with quality switching", async (
   // ── 5. Responsive screenshots ────────────────────────────────────────
   for (const width of [375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/#/");
+    await page.goto("/#/dashboard");
     await page.waitForTimeout(400);
     // No horizontal scroll at any breakpoint.
     const scrollWidth = await page.evaluate(

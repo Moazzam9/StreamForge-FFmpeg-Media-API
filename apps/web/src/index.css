@@ -122,6 +122,22 @@ body {
   background: var(--color-video);
 }
 
+/* Landing hero backdrop — fine grid drawn from the border token. */
+.landing-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--border) 55%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--border) 55%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 44px 44px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

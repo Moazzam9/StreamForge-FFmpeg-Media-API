@@ -4,6 +4,8 @@ import { AuthProvider, useAuth } from "./auth";
 import { api, subscribeJobEvents, TERMINAL_JOB_STATUSES } from "./api";
 import { useHashRoute, navigate } from "./router";
 import { AuthPage } from "./components/AuthPage";
+import { LandingPage } from "./components/LandingPage";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { UploadZone } from "./components/UploadZone";
 import { JobsPanel } from "./components/JobsPanel";
 import { MediaLibrary } from "./components/MediaLibrary";
@@ -16,41 +18,15 @@ import {
   EmptyState,
   ForgeIcon,
   jobBadgeTone,
-  MoonIcon,
   LogoutIcon,
   RefreshIcon,
   Spinner,
-  SunIcon,
 } from "./components/ui";
 
-function ThemeToggle() {
-  const [dark, setDark] = useState(
-    () => document.documentElement.classList.contains("dark"),
-  );
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("sf-theme", next ? "dark" : "light");
-    } catch {
-      /* storage unavailable */
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      aria-pressed={dark}
-      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors duration-200 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      {dark ? <SunIcon /> : <MoonIcon />}
-    </button>
-  );
-}
-
 type ApiHealth = "ok" | "down" | "slow";
+
+/** Routes that require an authenticated session. */
+const PROTECTED_ROUTE = /^\/(dashboard|media|jobs)(\/|$)/;
 
 function Shell() {
   const { session, logout, config } = useAuth();
@@ -80,6 +56,17 @@ function Shell() {
     };
   }, []);
 
+  // Route normalization: unauthenticated hits on protected paths bounce to
+  // /login; authenticated hits on /login bounce to the dashboard.
+  useEffect(() => {
+    if (session.kind === "anonymous" && PROTECTED_ROUTE.test(route) && route !== "/login") {
+      navigate("/login");
+    }
+    if (session.kind === "authenticated" && route === "/login") {
+      navigate("/dashboard");
+    }
+  }, [session.kind, route]);
+
   if (session.kind === "loading") {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -87,14 +74,29 @@ function Shell() {
       </div>
     );
   }
+
+  // ── Public surface ──────────────────────────────────────────────────
+  // "/" is the marketing landing page; "/login" (and any protected path
+  // while signed out) renders the auth form.
   if (session.kind === "anonymous") {
-    return <AuthPage />;
+    if (route === "/login" || PROTECTED_ROUTE.test(route)) {
+      return <AuthPage />;
+    }
+    return <LandingPage />;
+  }
+
+  // Signed-in users can still view the public landing page at "/".
+  if (route === "/" || route === "") {
+    return <LandingPage />;
   }
 
   const user = session.user;
-  const isDashboard = route === "/" || route === "";
-  const isMedia = route.startsWith("/media");
-  const jobMatch = /^\/jobs\/([0-9a-f-]{36})/.exec(route);
+  // "/login" while signed in renders as the dashboard while the redirect
+  // effect above cleans the URL.
+  const viewRoute = route === "/login" ? "/dashboard" : route;
+  const isDashboard = viewRoute === "/dashboard";
+  const isMedia = viewRoute.startsWith("/media");
+  const jobMatch = /^\/jobs\/([0-9a-f-]{36})/.exec(viewRoute);
 
   const navLink = (active: boolean) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring ${
@@ -106,9 +108,9 @@ function Shell() {
       <header className="sticky top-0 z-10 border-b border-border bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <a
-            href="#/"
+            href="#/dashboard"
             className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-            aria-label="StreamForge home"
+            aria-label="StreamForge dashboard"
           >
             <span className="text-primary" aria-hidden="true">
               <ForgeIcon className="h-6 w-6" />
@@ -119,7 +121,7 @@ function Shell() {
           </a>
 
           <nav className="flex items-center gap-1" aria-label="Primary">
-            <a href="#/" className={navLink(isDashboard)} aria-current={isDashboard ? "page" : undefined}>
+            <a href="#/dashboard" className={navLink(isDashboard)} aria-current={isDashboard ? "page" : undefined}>
               Dashboard
             </a>
             <a href="#/media" className={navLink(isMedia)} aria-current={isMedia ? "page" : undefined}>
@@ -193,7 +195,7 @@ function Shell() {
             title="Page not found"
             body="That page doesn't exist."
             action={
-              <Button variant="secondary" onClick={() => navigate("/")}>
+              <Button variant="secondary" onClick={() => navigate("/dashboard")}>
                 Back to dashboard
               </Button>
             }
@@ -361,7 +363,7 @@ function JobDetail({
   return (
     <div className="space-y-6">
       <div>
-        <a href="#/" className="text-sm text-primary hover:underline">
+        <a href="#/dashboard" className="text-sm text-primary hover:underline">
           ← Back to dashboard
         </a>
         <div className="mt-3 flex flex-wrap items-center gap-3">

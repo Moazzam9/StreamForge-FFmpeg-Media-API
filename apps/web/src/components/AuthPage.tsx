@@ -134,6 +134,15 @@ export function AuthPage() {
             </Button>
           </div>
         )}
+
+        <p className="mt-6 text-center">
+          <a
+            href="#/"
+            className="text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            ← Back to home
+          </a>
+        </p>
       </div>
     </div>
   );

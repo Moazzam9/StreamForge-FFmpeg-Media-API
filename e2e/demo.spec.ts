@@ -31,7 +31,7 @@ test.beforeAll(async () => {
 
 test("demo login card + seeded library screenshots", async ({ page }) => {
   // Fresh context → logged out → login page with demo card.
-  await page.goto("/#/");
+  await page.goto("/#/login");
   await expect(
     page.getByRole("heading", { name: "StreamForge" }),
   ).toBeVisible();
@@ -54,7 +54,7 @@ test("demo login card + seeded library screenshots", async ({ page }) => {
   await shot(page, "library-demo");
 
   // Dashboard with seeded jobs.
-  await page.goto("/#/");
+  await page.goto("/#/dashboard");
   await expect(
     page.getByRole("heading", { name: "Upload & transcode" }),
   ).toBeVisible();
