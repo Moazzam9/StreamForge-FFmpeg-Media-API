@@ -25,9 +25,11 @@ export interface S3DriverOptions {
 export class S3Driver implements StorageDriver {
   private readonly client: S3Client;
   private readonly bucket: string;
+  private readonly endpoint: string;
 
   constructor(options: S3DriverOptions) {
     this.bucket = options.bucket;
+    this.endpoint = options.endpoint;
     this.client = new S3Client({
       endpoint: options.endpoint,
       region: options.region,
@@ -76,6 +78,9 @@ export class S3Driver implements StorageDriver {
 
   async getObject(key: string): Promise<Buffer> {
     assertSafeKey(key);
+    console.info(
+      `[s3] GET s3://${this.bucket}/${key} via ${this.endpoint}`,
+    );
     try {
       const res = await this.client.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: key }),
@@ -83,6 +88,9 @@ export class S3Driver implements StorageDriver {
       if (!res.Body) throw new StorageNotFoundError(key);
       return Buffer.from(await res.Body.transformToByteArray());
     } catch (err) {
+      console.info(
+        `[s3] GET s3://${this.bucket}/${key} failed: ${(err as { name?: string }).name ?? err}`,
+      );
       if ((err as { name?: string }).name === "NoSuchKey") {
         throw new StorageNotFoundError(key);
       }
@@ -95,6 +103,10 @@ export class S3Driver implements StorageDriver {
     range?: { start: number; end?: number },
   ): Promise<NodeJS.ReadableStream> {
     assertSafeKey(key);
+    console.info(
+      `[s3] GET s3://${this.bucket}/${key} via ${this.endpoint}` +
+        (range ? ` (range ${range.start}-${range.end ?? "end"})` : ""),
+    );
     let res;
     try {
       res = await this.client.send(
@@ -109,6 +121,9 @@ export class S3Driver implements StorageDriver {
         }),
       );
     } catch (err) {
+      console.info(
+        `[s3] GET s3://${this.bucket}/${key} failed: ${(err as { name?: string }).name ?? err}`,
+      );
       if ((err as { name?: string }).name === "NoSuchKey") {
         throw new StorageNotFoundError(key);
       }
