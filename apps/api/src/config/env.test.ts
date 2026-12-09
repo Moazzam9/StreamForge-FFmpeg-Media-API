@@ -10,7 +10,7 @@ const BASE = {
 describe("loadEnv", () => {
   it("parses a minimal valid env", () => {
     const env = loadEnv(BASE);
-    expect(env.PORT).toBe(4000);
+    expect(env.PORT).toBe(3000);
     expect(env.STORAGE_DRIVER).toBe("local");
     expect(env.runWorkerInApi).toBe(false);
     expect(env.corsOrigins).toEqual(["http://localhost:5173"]);

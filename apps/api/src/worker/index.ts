@@ -23,6 +23,7 @@ import {
   finishAttempt,
   getJobRuntimeRow,
   listCancelledAmong,
+  listQueuedJobsMissingDelivery,
   recordJobFailure,
   recoverStaleJobs,
   saveRenditions,
@@ -39,6 +40,10 @@ import {
 
 const WORKER_ID = `${hostname()}:${process.pid}`;
 const CANCEL_POLL_MS = 2_000;
+/** How often to sweep 'queued' jobs that have no live pg-boss delivery. */
+const ORPHAN_QUEUE_SWEEP_MS = 30_000;
+/** Grace period before a 'queued' job with no delivery is considered orphaned. */
+const QUEUED_ORPHAN_GRACE_MS = 60_000;
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
 /** Temp dirs (sf-job-*, sf-transcode-*, streamforge-*) older than this are swept. */
 const TEMP_SWEEP_PREFIXES = ["sf-job-", "sf-transcode-", "streamforge-"];
@@ -323,6 +328,32 @@ async function pollCancelledJobs(
   }
 }
 
+/**
+ * Re-enqueue 'queued' jobs whose pg-boss delivery is gone — boss.send()
+ * returned null, or the delivery expired with retries exhausted. Without
+ * this they sit in 'queued' forever, still counting against the global
+ * concurrency cap and blocking every new job with 429.
+ */
+async function recoverQueuedOrphans(deps: WorkerDeps): Promise<number> {
+  const { pool, boss, env, logger } = deps;
+  if ((pool as pg.Pool & { ended?: boolean }).ended) return 0;
+  const orphans = await listQueuedJobsMissingDelivery(
+    pool,
+    env.TRANSCODE_QUEUE,
+    QUEUED_ORPHAN_GRACE_MS,
+  );
+  for (const o of orphans) {
+    await sendTranscodeJob(boss, env, { jobId: o.id, inputKey: o.input_key });
+  }
+  if (orphans.length > 0) {
+    logger.warn(
+      { requeued: orphans.length, jobIds: orphans.map((o) => o.id) },
+      "re-enqueued queued jobs with no pg-boss delivery",
+    );
+  }
+  return orphans.length;
+}
+
 /** Remove orphaned temp dirs left by crashed workers / killed ffmpeg. */
 export async function sweepTempDirs(maxAgeMs: number): Promise<number> {
   const dir = tmpdir();
@@ -409,6 +440,9 @@ export async function registerWorker(deps: WorkerDeps): Promise<void> {
   await recoverOrphanedJobs(deps).catch((err) => {
     logger.error({ err }, "startup recovery failed");
   });
+  await recoverQueuedOrphans(deps).catch((err) => {
+    logger.error({ err }, "queued-orphan recovery failed");
+  });
 
   const handler = async (jobs: PgBoss.Job<TranscodeJobData>[]) => {
     logger.info(
@@ -438,6 +472,13 @@ export async function registerWorker(deps: WorkerDeps): Promise<void> {
     void pollCancelledJobs(deps, timer);
   }, CANCEL_POLL_MS);
   timer.unref?.();
+
+  const orphanTimer = setInterval(() => {
+    void recoverQueuedOrphans(deps).catch((err) => {
+      logger.warn({ err }, "queued-orphan sweep failed");
+    });
+  }, ORPHAN_QUEUE_SWEEP_MS);
+  orphanTimer.unref?.();
 
   logger.info(
     {

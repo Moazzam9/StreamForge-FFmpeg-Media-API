@@ -221,6 +221,35 @@ export async function recoverStaleJobs(
   return rows.map((r) => r.id);
 }
 
+/**
+ * Jobs stuck 'queued' with NO live pg-boss delivery — e.g. boss.send()
+ * returned null during a queue outage, or the delivery expired with
+ * retries exhausted. These rows still count against the global concurrency
+ * cap, so without recovery they block all new jobs forever.
+ * `olderThanMs` is a grace period so we never race a send that just
+ * committed its pgboss.job row.
+ */
+export async function listQueuedJobsMissingDelivery(
+  pool: pg.Pool,
+  queueName: string,
+  olderThanMs: number,
+): Promise<Array<{ id: string; input_key: string }>> {
+  const { rows } = await pool.query<{ id: string; input_key: string }>(
+    `SELECT j.id, j.input_key
+       FROM jobs j
+      WHERE j.status = 'queued'
+        AND j.updated_at < now() - ($2 || ' milliseconds')::interval
+        AND NOT EXISTS (
+          SELECT 1 FROM pgboss.job p
+           WHERE p.name = $1
+             AND p.state IN ('created', 'retry', 'active')
+             AND p.data->>'jobId' = j.id::text
+        )`,
+    [queueName, String(olderThanMs)],
+  );
+  return rows;
+}
+
 /** Mark 'running' attempts older than staleMs as failed (worker died). */
 export async function sweepStaleAttempts(
   pool: pg.Pool,
